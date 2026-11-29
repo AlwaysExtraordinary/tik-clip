@@ -31,6 +31,26 @@ impl Default for WatcherState {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PreFullscreenState {
+    Normal,
+    #[cfg(target_os = "windows")]
+    Maximized,
+    AlreadyFullscreen,
+}
+
+pub struct FullscreenState {
+    pre_state: Mutex<Option<PreFullscreenState>>,
+}
+
+impl Default for FullscreenState {
+    fn default() -> Self {
+        Self {
+            pre_state: Mutex::new(None),
+        }
+    }
+}
+
 /// 从变动路径中提取受影响的一级子目录名称（隐藏目录返回 Ignore，根目录自身或无法匹配返回 FullRescan）
 enum PathClassify {
     Folder(String),
@@ -229,42 +249,86 @@ fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
-// 原生窗口全屏控制
-// Windows 下若窗口已最大化，先隐藏再还原再全屏再显示，既避免 unmaximize 跳变，又确保全屏覆盖任务栏
+// 原生窗口全屏状态机控制（统一兼容 Windows 最大化任务栏防黑边与 macOS 红绿灯原生全屏）
 #[tauri::command]
-fn set_app_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+fn set_app_fullscreen(
+    window: tauri::WebviewWindow,
+    fullscreen: bool,
+    state: State<'_, FullscreenState>,
+) -> Result<(), String> {
+    let mut pre_state = state
+        .pre_state
+        .lock()
+        .map_err(|e| format!("Lock error: {}", e))?;
 
-        if fullscreen {
+    if fullscreen {
+        // 已处于应用视频全屏时保持幂等
+        if pre_state.is_some() {
+            return Ok(());
+        }
+
+        // 若窗口原本已处于系统原生全屏（如 macOS 点击红绿灯进入全屏），仅记录状态，不触发重复切换
+        if window.is_fullscreen().unwrap_or(false) {
+            *pre_state = Some(PreFullscreenState::AlreadyFullscreen);
+            return Ok(());
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            // Windows 无边框窗口在最大化状态下直接全屏会被任务栏工作区截断，先隐藏并还原再全屏
             let is_max = window.is_maximized().unwrap_or(false);
-            WAS_MAXIMIZED.store(is_max, Ordering::SeqCst);
             if is_max {
                 let _ = window.hide();
                 let _ = window.unmaximize();
             }
-            window.set_fullscreen(true).map_err(|e| e.to_string())?;
+            if let Err(e) = window.set_fullscreen(true) {
+                if is_max {
+                    let _ = window.maximize();
+                    let _ = window.show();
+                }
+                return Err(e.to_string());
+            }
             if is_max {
                 let _ = window.show();
             }
-        } else {
-            let was_max = WAS_MAXIMIZED.swap(false, Ordering::SeqCst);
-            if was_max {
-                let _ = window.hide();
+            *pre_state = Some(if is_max {
+                PreFullscreenState::Maximized
+            } else {
+                PreFullscreenState::Normal
+            });
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            window.set_fullscreen(true).map_err(|e| e.to_string())?;
+            *pre_state = Some(PreFullscreenState::Normal);
+        }
+    } else {
+        let Some(prev) = pre_state.take() else {
+            return Ok(());
+        };
+
+        match prev {
+            // 进入前已是系统原生全屏（如 macOS 红绿灯全屏），退出视频全屏时不退出窗口全屏
+            PreFullscreenState::AlreadyFullscreen => {}
+            #[cfg(target_os = "windows")]
+            PreFullscreenState::Maximized => {
+                if window.is_fullscreen().unwrap_or(false) {
+                    let _ = window.hide();
+                    window.set_fullscreen(false).map_err(|e| e.to_string())?;
+                    let _ = window.maximize();
+                    let _ = window.show();
+                } else {
+                    let _ = window.maximize();
+                }
             }
-            window.set_fullscreen(false).map_err(|e| e.to_string())?;
-            if was_max {
-                let _ = window.maximize();
-                let _ = window.show();
+            PreFullscreenState::Normal => {
+                if window.is_fullscreen().unwrap_or(false) {
+                    window.set_fullscreen(false).map_err(|e| e.to_string())?;
+                }
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        window.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
-    }
+
     Ok(())
 }
 
@@ -301,6 +365,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(WatcherState::default())
+        .manage(FullscreenState::default())
         .invoke_handler(tauri::generate_handler![
             start_watching_directory,
             stop_watching_directory,

@@ -4,6 +4,8 @@ import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { isTauri } from '@/services/fileSystem/index';
 import { useSidebarStore } from '@/stores/sidebarStore';
+import { useDesktopFullscreen } from '@/hooks/useFullscreen';
+import { cn } from '@/utils/cn';
 import { throttle } from '@/utils/common';
 
 /**
@@ -13,6 +15,7 @@ import { throttle } from '@/utils/common';
 export const TitleBar: React.FC = () => {
   const { t } = useTranslation();
   const { isOpen, toggleSidebar } = useSidebarStore();
+  const isDesktopFullscreen = useDesktopFullscreen();
   const [isMac, setIsMac] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -137,7 +140,10 @@ export const TitleBar: React.FC = () => {
           handleToggleMaximize(e);
         }
       }}
-      className="h-8 w-full select-none flex items-center justify-between bg-background text-foreground shrink-0 z-999 relative border-b border-border/20 cursor-default"
+      className={cn(
+        'h-8 w-full select-none flex items-center justify-between bg-background text-foreground shrink-0 z-999 relative border-b border-border/20 cursor-default',
+        isDesktopFullscreen && 'hidden'
+      )}
     >
       {/* 中间主要拖拽与标题栏区域 */}
       <div className="flex-1 h-full flex items-center justify-center text-xs text-foreground-muted cursor-default relative">

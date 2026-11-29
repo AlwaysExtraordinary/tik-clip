@@ -8,7 +8,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/utils/cn';
-import { toggleFullscreen } from '@/utils/fullscreen';
+import { useElementFullscreen } from '@/hooks/useFullscreen';
 import { useWakeLock } from '@/hooks/useWakeLock';
 
 // 检测当前运行环境是否为 Apple WebKit（macOS/iOS WKWebView 及 Safari）
@@ -101,7 +101,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useWakeLock(isPlaying && !isPreloading);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(false);
   // 控制栏及浮层是否挂载于 DOM 中（在淡出过渡动画完全播放完毕后再卸载）
   const [isControlsMounted, setIsControlsMounted] = useState(false);
@@ -112,7 +111,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [isFastForwarding, setIsFastForwarding] = useState(false);
   const wasPausedBeforeFastForwardRef = useRef(false);
 
-  const isFullscreen = isFullscreenProp !== undefined ? isFullscreenProp : internalFullscreen;
+  const isFullscreenControlled = isFullscreenProp !== undefined;
+  const {
+    isFullscreen: internalFullscreen,
+    isDesktopFullscreen: isOwnDesktopFullscreen,
+    toggle: toggleInternalFullscreen,
+  } = useElementFullscreen(containerRef, {
+    enabled: !isFullscreenControlled,
+  });
+
+  const isFullscreen = isFullscreenControlled ? isFullscreenProp : internalFullscreen;
 
   const hideControlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 鼠标是否正悬浮在控制条上
@@ -660,19 +668,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       return;
     }
 
-    toggleFullscreen(containerRef.current);
-  }, [onToggleFullscreenProp]);
-
-  // 监听全屏状态变更（仅在未传入外部 isFullscreenProp 时监听）
-  useEffect(() => {
-    if (isFullscreenProp !== undefined) return;
-
-    const handleFullscreenChange = () => {
-      setInternalFullscreen(!!document.fullscreenElement);
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, [isFullscreenProp]);
+    toggleInternalFullscreen();
+  }, [onToggleFullscreenProp, toggleInternalFullscreen]);
 
   // 键盘快捷键
   useKeyboardShortcuts(
@@ -967,8 +964,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        'bg-surface relative h-full w-full @container overflow-hidden select-none',
-        isFullscreen ? 'rounded-none border-0' : 'border-border/40 rounded-3xl border',
+        'bg-surface @container overflow-hidden select-none',
+        isOwnDesktopFullscreen
+          ? 'fixed inset-0 z-100 h-screen w-screen rounded-none border-0'
+          : cn(
+              'relative h-full w-full',
+              isFullscreen ? 'rounded-none border-0' : 'border-border/40 rounded-3xl border'
+            ),
         className
       )}
     >
