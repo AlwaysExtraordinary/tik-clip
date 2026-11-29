@@ -26,13 +26,14 @@ src/
 │   ├── layout/           # 布局框架 (MainLayout, Sidebar)
 │   └── settings/         # 设置弹窗与分类模块 (SettingsModal, GeneralSettings, PlaybackSettings, CoverflowSettings)
 ├── services/             # 核心服务层
-│   ├── fileSystem/       # 跨端文件系统适配器 (Web API / Tauri Plugin 双端抽象)
+│   ├── fileSystem/       # 跨端文件系统适配器 (Web API / Tauri Plugin 双端抽象、scanUtils 增量比对与自身写入抑制)
 │   ├── videoScanner.ts   # 本地视频/缩略图扫描
 │   ├── thumbnail.ts      # 视频抽帧与缩略图生成/缓存
+│   ├── progressThumbnailCache.ts # 进度条悬停预览离屏解码器跨周期保活与基于 videoId 的帧 LRU 缓存
 │   └── shuffle.ts        # 智能随机流算法
 ├── stores/               # Zustand 状态 (playerStore, clipsFeedStore, appStore, settingsStore)
 ├── db/                   # Dexie 数据库定义与 CRUD (videos, clips, settings)
-├── hooks/                # 业务 Hooks (useDirectory, useDirectoryWatcher, useKeyboardShortcuts 等)
+├── hooks/                # 业务 Hooks (useDirectory, useDirectoryWatcher, useKeyboardShortcuts, useVerticalDragSort 等)
 └── utils/                # 通用工具函数
 
 src-tauri/                # Tauri 桌面端后端 (Rust)
@@ -44,12 +45,13 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
 
 1. **视频目录规范**：每个视频需存放在独立的子文件夹中，同目录下可选图片文件作为视频封面。
 2. **跨端文件与流播放**：
-   - Web 端通过 File System Access API 读取本地文件并生成 ObjectURL。
-   - Tauri 端通过 Rust 自定义 `stream://` 协议支持 HTTP Range 请求流式播放，解决大视频内存占用与加载瓶颈。
+   - Web 端通过 File System Access API 惰性获取 `File` 句柄引用，并在片段流容器层按 `videoId` 维护共享 LRU 媒体源缓存（复用单一 ObjectURL），避免重复查句柄与重复创建 Blob URL。
+   - Tauri 端通过 Rust 自定义 `stream://` 协议支持 HTTP Range 分片读取，响应头携带 `Cache-Control: no-store` 禁止 WebView 将本地视频二次落盘至系统盘 HTTP 缓存，并直接复用 `File::open` 句柄查询元数据以减少重复系统调用。
+   - 片段播放与预加载采用分级 `preload` 策略：非激活预载项及尚未完成起点 seek 的非零起点片段仅使用 `preload="metadata"`，避免从文件头浪费预读；相邻项采用短暂延迟预载；进度条悬停缩略图的离屏解码器支持跨控制栏显隐周期保活复用并以稳定 `videoId` 作为帧缓存键。
 3. **数据流与协同**：
-   - Dexie (IndexedDB) 负责视频元数据、片段数据和配置的持久化存储。
+   - Dexie (IndexedDB) 负责视频元数据、片段数据和配置的持久化存储。扫描采用基于 `data.json`/封面/视频 `mtime` 与 `size` 的增量比对与差异化落库机制，未发生实质变更的视频与片段不重写数据库，消除 IndexedDB 写入放大。
    - Zustand 负责运行时的播放状态、当前播放流、设置与界面交互状态。
-   - 桌面端通过 `app://fs-changed` 事件实时通知前端目录变更并防抖刷新。
+   - 桌面端通过 Rust 单线程尾防抖监听聚合受影响的一级子目录并派发 `app://fs-changed`，前端过滤应用自身写入回环后按变动子目录串行增量同步。
 4. **视频元数据与持久化**：
    - 视频支持名称、类别（category）、演员（actor）、描述（description）与相关链接（links）的编辑。
    - 元数据同步持久化至视频对应子文件夹下的 `data.json` 并保存在 Dexie 中，目录重新扫描时能自动读取并恢复。
@@ -66,6 +68,11 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
 7. **片段流洗牌与已看完重看机制**：
    - 采用单一批次确定性洗牌算法，当前轮次中已看过的片段不重复出现。
    - 切换或修改筛选条件（类别、演员、标签）时，自动以新筛选集重新构建队列并重置已观看状态。
+8. **设置弹窗响应式布局与侧边栏导航管理**：
+   - 设置弹窗（`SettingsModal`）在宽屏（`>= sm`）下采用固定最大高度（`min(580px, 100%)`）的左右分栏布局，各设置页高度统一，窗口变矮时自适应缩小并在紧贴弹窗右边缘的滚动容器内滑动；在窄屏（`< sm`）下全屏展示并按一级分类菜单与二级详情页分层级导航（Tauri 桌面端自动避让顶部 `TitleBar`）。
+   - 通用设置面板（`SidebarTabsSetting`）支持通过独立拖拽调整侧边栏导航顺序，并通过 HeroUI `Switch` 控制各标签页显示/隐藏（至少保留 1 个可见项，支持一键恢复默认）。
+   - 标签顺序与隐藏列表分别同步持久化至 `localStorage` 与 Dexie (`settings` 表 `sidebarTabOrder`、`hiddenSidebarTabs` 键)。
+   - 通用设置中的启动页选项仅展示当前可见的标签页并随排序同步更新；隐藏当前启动页或当前所在顶层页面时，自动回退/跳转至首个可见标签页。
 
 # 注意事项
 

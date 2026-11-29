@@ -15,11 +15,15 @@ export const App: React.FC = () => {
 
   const initLanguage = useSettingsStore((state) => state.initLanguage);
   const initStartupPage = useSettingsStore((state) => state.initStartupPage);
+  const initSidebarTabOrder = useSettingsStore((state) => state.initSidebarTabOrder);
+  const initHiddenSidebarTabs = useSettingsStore((state) => state.initHiddenSidebarTabs);
 
   useEffect(() => {
     initLanguage();
     initStartupPage();
-  }, [initLanguage, initStartupPage]);
+    initSidebarTabOrder();
+    initHiddenSidebarTabs();
+  }, [initLanguage, initStartupPage, initSidebarTabOrder, initHiddenSidebarTabs]);
 
   return <RouterProvider router={router} />;
 };

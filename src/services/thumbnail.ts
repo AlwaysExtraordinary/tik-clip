@@ -11,7 +11,7 @@ export async function generateVideoThumbnail(
     const url = isFile ? URL.createObjectURL(source) : source;
     video.crossOrigin = 'anonymous';
     video.src = url;
-    video.preload = 'auto';
+    video.preload = 'metadata';
     video.muted = true;
     video.playsInline = true;
 

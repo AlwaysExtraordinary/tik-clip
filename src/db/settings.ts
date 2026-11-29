@@ -1,11 +1,14 @@
 import { db } from '@/db/database';
-import { ThemeMode, SupportedLanguage, StartupPage } from '@/types/settings';
+import { ThemeMode, SupportedLanguage, StartupPage, SidebarTabId } from '@/types/settings';
 import { DirectoryRef, isTauri } from '@/services/fileSystem/index';
+import { normalizeSidebarTabOrder, normalizeHiddenSidebarTabs } from '@/utils/constants';
 
 // 存储键常量定义
 const KEY_THEME = 'theme';
 const KEY_LANGUAGE = 'language';
 const KEY_STARTUP_PAGE = 'startupPage';
+const KEY_SIDEBAR_TAB_ORDER = 'sidebarTabOrder';
+const KEY_HIDDEN_SIDEBAR_TABS = 'hiddenSidebarTabs';
 const KEY_DIR_HANDLE = 'videoDirectoryHandle';
 const KEY_DIR_PATH = 'videoDirectoryPath';
 const KEY_DIR_NAME = 'videoDirectoryName';
@@ -59,6 +62,48 @@ export async function getStoredStartupPage(): Promise<StartupPage> {
  */
 export async function setStoredStartupPage(startupPage: StartupPage): Promise<void> {
   await db.settings.put({ key: KEY_STARTUP_PAGE, value: startupPage });
+}
+
+/**
+ * 获取本地存储的侧边栏标签页顺序
+ * @returns 规范化后的标签页顺序数组，未存储时返回 null
+ */
+export async function getStoredSidebarTabOrder(): Promise<SidebarTabId[] | null> {
+  const entry = await db.settings.get(KEY_SIDEBAR_TAB_ORDER);
+  if (entry?.value === undefined) return null;
+  return normalizeSidebarTabOrder(entry.value);
+}
+
+/**
+ * 保存侧边栏标签页顺序到本地数据库
+ * @param order 侧边栏标签页 ID 排列数组
+ */
+export async function setStoredSidebarTabOrder(order: SidebarTabId[]): Promise<void> {
+  await db.settings.put({
+    key: KEY_SIDEBAR_TAB_ORDER,
+    value: normalizeSidebarTabOrder(order),
+  });
+}
+
+/**
+ * 获取本地存储的隐藏侧边栏标签页列表
+ * @returns 规范化后的隐藏标签页数组，未存储时返回 null
+ */
+export async function getStoredHiddenSidebarTabs(): Promise<SidebarTabId[] | null> {
+  const entry = await db.settings.get(KEY_HIDDEN_SIDEBAR_TABS);
+  if (entry?.value === undefined) return null;
+  return normalizeHiddenSidebarTabs(entry.value);
+}
+
+/**
+ * 保存隐藏的侧边栏标签页列表到本地数据库
+ * @param hiddenTabs 隐藏的标签页 ID 数组
+ */
+export async function setStoredHiddenSidebarTabs(hiddenTabs: SidebarTabId[]): Promise<void> {
+  await db.settings.put({
+    key: KEY_HIDDEN_SIDEBAR_TABS,
+    value: normalizeHiddenSidebarTabs(hiddenTabs),
+  });
 }
 
 /**

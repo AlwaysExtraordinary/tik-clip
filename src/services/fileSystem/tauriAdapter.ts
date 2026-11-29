@@ -1,16 +1,21 @@
 import { Video, VideoLink } from '@/types/video';
 import { Clip } from '@/types/clip';
 import { DirectoryRef, IFileSystemAdapter, ScanProgress, VideoMediaSource } from './types';
-import { generateVideoId, generateClipId } from '@/utils/id';
+import { generateVideoId } from '@/utils/id';
 import { generateVideoThumbnail, getVideoDuration } from '@/services/thumbnail';
-import { deleteVideos, getVideoById, saveVideos } from '@/db/videos';
+import { deleteVideos, saveVideos } from '@/db/videos';
 import { db } from '@/db/database';
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { readDir, readFile, readTextFile, writeTextFile, stat } from '@tauri-apps/plugin-fs';
-
-const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.mkv'];
-const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
+import {
+  VIDEO_EXTENSIONS,
+  IMAGE_EXTENSIONS,
+  markFolderSelfWritten,
+  parseDataJsonText,
+  syncClipsIfChanged,
+  hasVideoChanged,
+} from './scanUtils';
 
 function joinPath(base: string, ...segments: string[]): string {
   let result = base.replace(/[\\/]+$/, '');
@@ -172,8 +177,10 @@ export class TauriFileSystemAdapter implements IFileSystemAdapter {
     if (!target.path) {
       throw new Error('Directory path is missing in Tauri environment');
     }
+    markFolderSelfWritten(folderName);
     const fullPath = joinPath(target.path, folderName, fileName);
     await writeTextFile(fullPath, JSON.stringify(data, null, 2) + '\n');
+    markFolderSelfWritten(folderName);
   }
 
   async syncVideoClipsToDataJson(
@@ -246,6 +253,237 @@ export class TauriFileSystemAdapter implements IFileSystemAdapter {
     await this.saveDataJson(target, folderName, updatedData);
   }
 
+  /**
+   * 扫描单个子文件夹，返回视频记录及是否相对数据库发生变更
+   * @param rootPath 根目录绝对路径
+   * @param folderName 子文件夹名称
+   * @param existingVideoMap 现有视频记录映射表
+   */
+  private async scanSingleFolder(
+    rootPath: string,
+    folderName: string,
+    existingVideoMap: Map<string, Video>
+  ): Promise<{ video: Video; changed: boolean } | null> {
+    const folderFullPath = joinPath(rootPath, folderName);
+    const folderEntries = await readDir(folderFullPath);
+
+    let videoFileName = '';
+    let coverFileName = '';
+    let fallbackImageFileName = '';
+    let dataJsonFileName = '';
+
+    for (const fileEntry of folderEntries) {
+      if (fileEntry.isFile) {
+        const fileName = fileEntry.name;
+        const lowerName = fileName.toLowerCase();
+
+        if (!videoFileName && VIDEO_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
+          videoFileName = fileName;
+        }
+
+        if (
+          !coverFileName &&
+          lowerName.startsWith('cover.') &&
+          IMAGE_EXTENSIONS.some((ext) => lowerName.endsWith(ext))
+        ) {
+          coverFileName = fileName;
+        } else if (
+          !fallbackImageFileName &&
+          IMAGE_EXTENSIONS.some((ext) => lowerName.endsWith(ext))
+        ) {
+          fallbackImageFileName = fileName;
+        }
+
+        if (lowerName === 'data.json') {
+          dataJsonFileName = fileName;
+        }
+      }
+    }
+
+    if (!videoFileName) {
+      return null;
+    }
+
+    const activeCoverFileName = coverFileName || fallbackImageFileName;
+    const videoId = generateVideoId(folderName, videoFileName);
+    const existingVideo = existingVideoMap.get(videoId);
+
+    // 校验 data.json 修改时间与大小，未变更时跳过磁盘全文读取与 JSON 解析
+    let displayName = folderName;
+    let category: string | undefined = undefined;
+    let actor: string | undefined = undefined;
+    let description: string | undefined = undefined;
+    let links: VideoLink[] | undefined = undefined;
+    let clipsCount: number;
+    let dataJsonLastModified: number | undefined = undefined;
+    let dataJsonSize: number | undefined = undefined;
+
+    if (dataJsonFileName) {
+      try {
+        const dataJsonFullPath = joinPath(folderFullPath, dataJsonFileName);
+        const dataJsonStat = await stat(dataJsonFullPath);
+        dataJsonLastModified = dataJsonStat.mtime ? new Date(dataJsonStat.mtime).getTime() : 0;
+        dataJsonSize = dataJsonStat.size;
+
+        const isDataJsonUnchanged =
+          Boolean(existingVideo) &&
+          existingVideo?.dataJsonLastModified === dataJsonLastModified &&
+          existingVideo?.dataJsonSize === dataJsonSize;
+
+        if (isDataJsonUnchanged && existingVideo) {
+          displayName = existingVideo.name;
+          category = existingVideo.category;
+          actor = existingVideo.actor;
+          description = existingVideo.description;
+          links = existingVideo.links;
+          clipsCount = existingVideo.clipsCount;
+        } else {
+          const text = await readTextFile(dataJsonFullPath);
+          const parsed = parseDataJsonText(text, videoId);
+          if (parsed.hidden) {
+            return null;
+          }
+          if (parsed.displayName) {
+            displayName = parsed.displayName;
+          }
+          category = parsed.category;
+          actor = parsed.actor;
+          description = parsed.description;
+          links = parsed.links;
+          clipsCount = await syncClipsIfChanged(videoId, parsed.clips);
+        }
+      } catch (e) {
+        console.warn(`Failed to parse data.json in ${folderName}:`, e);
+        clipsCount = existingVideo?.clipsCount ?? (await db.clips.where('videoId').equals(videoId).count());
+      }
+    } else {
+      clipsCount =
+        existingVideo && existingVideo.dataJsonLastModified === undefined
+          ? existingVideo.clipsCount
+          : await db.clips.where('videoId').equals(videoId).count();
+    }
+
+    const videoFullPath = joinPath(folderFullPath, videoFileName);
+    const videoStatInfo = await stat(videoFullPath);
+    const videoLastModified = videoStatInfo.mtime ? new Date(videoStatInfo.mtime).getTime() : 0;
+    const videoSize = videoStatInfo.size;
+    const videoStreamUrl = convertFileSrc(videoFullPath, 'stream');
+
+    let thumbnailBlob: Blob | undefined = undefined;
+    let duration: number;
+    let hasCover: boolean;
+    let coverLastModified: number | undefined = undefined;
+    let coverSize: number | undefined = undefined;
+
+    if (activeCoverFileName) {
+      hasCover = true;
+      try {
+        const coverFullPath = joinPath(folderFullPath, activeCoverFileName);
+        const coverStatInfo = await stat(coverFullPath);
+        coverLastModified = coverStatInfo.mtime ? new Date(coverStatInfo.mtime).getTime() : 0;
+        coverSize = coverStatInfo.size;
+
+        const isCoverUnchanged =
+          existingVideo?.hasCover === true &&
+          existingVideo.coverLastModified === coverLastModified &&
+          existingVideo.coverSize === coverSize &&
+          !!existingVideo.thumbnail;
+
+        if (isCoverUnchanged) {
+          thumbnailBlob = existingVideo.thumbnail;
+        } else {
+          const coverBytes = await readFile(coverFullPath);
+          const ext = activeCoverFileName.split('.').pop()?.toLowerCase() || 'jpeg';
+          const mime =
+            ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+          thumbnailBlob = new Blob([coverBytes], { type: mime });
+        }
+      } catch (err) {
+        console.warn(`Failed to read cover for ${folderName}:`, err);
+      }
+
+      if (
+        existingVideo?.duration &&
+        existingVideo.videoLastModified === videoLastModified &&
+        existingVideo.videoSize === videoSize
+      ) {
+        duration = existingVideo.duration;
+      } else {
+        try {
+          duration = await getVideoDuration(videoStreamUrl);
+        } catch (err) {
+          console.warn(`Failed to get duration for ${folderName}:`, err);
+          duration = existingVideo?.duration || 0;
+        }
+      }
+    } else {
+      hasCover = false;
+      const wasCoverCleared = existingVideo?.hasCover === true;
+      const isVideoUnchanged =
+        existingVideo?.videoLastModified === videoLastModified &&
+        existingVideo.videoSize === videoSize;
+
+      const canReuseGeneratedThumbnail =
+        !wasCoverCleared &&
+        isVideoUnchanged &&
+        !!existingVideo?.thumbnail &&
+        (existingVideo?.duration || 0) > 0 &&
+        existingVideo.hasCover === false;
+
+      if (canReuseGeneratedThumbnail) {
+        thumbnailBlob = existingVideo.thumbnail;
+        duration = existingVideo.duration;
+      } else {
+        try {
+          const thumbResult = await generateVideoThumbnail(videoStreamUrl);
+          thumbnailBlob = thumbResult.blob;
+          duration = thumbResult.duration;
+        } catch (err) {
+          console.warn(`Failed to generate thumbnail for ${folderName}/${videoFileName}:`, err);
+          thumbnailBlob = existingVideo?.thumbnail;
+          duration = existingVideo?.duration || 0;
+        }
+      }
+    }
+
+    const now = Date.now();
+    const candidate: Video = {
+      id: videoId,
+      name: displayName,
+      folderName,
+      fileName: videoFileName,
+      duration: duration || 0,
+      thumbnail: thumbnailBlob,
+      category: category ?? existingVideo?.category,
+      actor: actor ?? existingVideo?.actor,
+      description: description ?? existingVideo?.description,
+      links: links ?? existingVideo?.links,
+      clipsCount,
+      createdAt: existingVideo?.createdAt || now,
+      updatedAt: existingVideo?.updatedAt || now,
+      hasCover,
+      coverLastModified,
+      coverSize,
+      videoLastModified,
+      videoSize,
+      dataJsonLastModified,
+      dataJsonSize,
+    };
+
+    const changed = hasVideoChanged(existingVideo, candidate);
+    if (!changed && existingVideo) {
+      return { video: existingVideo, changed: false };
+    }
+
+    return {
+      video: {
+        ...candidate,
+        updatedAt: now,
+      },
+      changed: true,
+    };
+  }
+
   async scanVideos(
     target: DirectoryRef,
     onProgress?: (progress: ScanProgress) => void
@@ -261,11 +499,18 @@ export class TauriFileSystemAdapter implements IFileSystemAdapter {
       (entry) => entry.isDirectory && !entry.name.startsWith('.')
     );
 
+    // 2. 一次性读取现有视频记录并构建索引映射，消除扫描循环中的 N+1 数据库查询
+    const allExistingVideos = await db.videos.toArray();
+    const existingVideoMap = new Map<string, Video>();
+    for (const v of allExistingVideos) {
+      existingVideoMap.set(v.id, v);
+    }
+
     const scannedVideos: Video[] = [];
+    const videosToSave: Video[] = [];
 
     for (let i = 0; i < subfolders.length; i++) {
       const folderName = subfolders[i].name;
-      const folderFullPath = joinPath(rootPath, folderName);
 
       if (onProgress) {
         onProgress({
@@ -276,287 +521,24 @@ export class TauriFileSystemAdapter implements IFileSystemAdapter {
       }
 
       try {
-        const folderEntries = await readDir(folderFullPath);
-
-        let videoFileName = '';
-        let coverFileName = '';
-        let fallbackImageFileName = '';
-        let dataJsonFileName = '';
-
-        for (const fileEntry of folderEntries) {
-          if (fileEntry.isFile) {
-            const fileName = fileEntry.name;
-            const lowerName = fileName.toLowerCase();
-
-            if (!videoFileName && VIDEO_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
-              videoFileName = fileName;
-            }
-
-            if (
-              !coverFileName &&
-              lowerName.startsWith('cover.') &&
-              IMAGE_EXTENSIONS.some((ext) => lowerName.endsWith(ext))
-            ) {
-              coverFileName = fileName;
-            } else if (
-              !fallbackImageFileName &&
-              IMAGE_EXTENSIONS.some((ext) => lowerName.endsWith(ext))
-            ) {
-              fallbackImageFileName = fileName;
-            }
-
-            if (lowerName === 'data.json') {
-              dataJsonFileName = fileName;
-            }
+        const result = await this.scanSingleFolder(rootPath, folderName, existingVideoMap);
+        if (result) {
+          scannedVideos.push(result.video);
+          if (result.changed) {
+            videosToSave.push(result.video);
           }
         }
-
-        if (!videoFileName) {
-          continue;
-        }
-
-        const activeCoverFileName = coverFileName || fallbackImageFileName;
-        const videoId = generateVideoId(folderName, videoFileName);
-        const existingVideo = await getVideoById(videoId);
-
-        // 如果存在 data.json 则读取元数据与片段列表
-        let displayName = folderName;
-        let category: string | undefined = undefined;
-        let actor: string | undefined = undefined;
-        let description: string | undefined = undefined;
-        let links: VideoLink[] | undefined = undefined;
-        let clipsFromDataJson: Clip[] | null = null;
-
-        if (dataJsonFileName) {
-          try {
-            const dataJsonFullPath = joinPath(folderFullPath, dataJsonFileName);
-            const text = await readTextFile(dataJsonFullPath);
-            const parsed = JSON.parse(text);
-            if (parsed.hidden === true) {
-              continue;
-            }
-            if (parsed.name && typeof parsed.name === 'string' && parsed.name.trim()) {
-              displayName = parsed.name.trim();
-            }
-            if (parsed.category && typeof parsed.category === 'string') {
-              category = parsed.category.trim();
-            } else if (Array.isArray(parsed.category)) {
-              category = parsed.category
-                .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-                .join(', ');
-            } else if (Array.isArray(parsed.categories)) {
-              category = parsed.categories
-                .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-                .join(', ');
-            } else if (typeof parsed.categories === 'string' && parsed.categories.trim()) {
-              category = parsed.categories.trim();
-            } else if (Array.isArray(parsed.genre)) {
-              category = parsed.genre
-                .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-                .join(', ');
-            } else if (typeof parsed.genre === 'string' && parsed.genre.trim()) {
-              category = parsed.genre.trim();
-            } else if (Array.isArray(parsed.genres)) {
-              category = parsed.genres
-                .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-                .join(', ');
-            } else if (typeof parsed.genres === 'string' && parsed.genres.trim()) {
-              category = parsed.genres.trim();
-            }
-            if (parsed.actor && typeof parsed.actor === 'string') {
-              actor = parsed.actor.trim();
-            } else if (Array.isArray(parsed.actors)) {
-              actor = parsed.actors
-                .filter((a: unknown): a is string => typeof a === 'string' && a.trim() !== '')
-                .join(', ');
-            } else if (typeof parsed.actors === 'string' && parsed.actors.trim()) {
-              actor = parsed.actors.trim();
-            }
-            if (parsed.description && typeof parsed.description === 'string') {
-              description = parsed.description.trim();
-            }
-            if (Array.isArray(parsed.links)) {
-              links = parsed.links
-                .filter(
-                  (l: unknown) =>
-                    typeof l === 'object' &&
-                    l !== null &&
-                    ((typeof (l as { title?: unknown }).title === 'string' &&
-                      (l as { title: string }).title.trim()) ||
-                      (typeof (l as { name?: unknown }).name === 'string' &&
-                        (l as { name: string }).name.trim())) &&
-                    typeof (l as { url?: unknown }).url === 'string' &&
-                    (l as { url: string }).url.trim()
-                )
-                .map((l: Record<string, unknown>) => ({
-                  title: String(l.title || l.name || '').trim(),
-                  url: String(l.url || '').trim(),
-                }));
-            }
-            if (Array.isArray(parsed.clips)) {
-              clipsFromDataJson = parsed.clips
-                .filter(
-                  (c: unknown) =>
-                    typeof c === 'object' &&
-                    c !== null &&
-                    'startTime' in c &&
-                    'endTime' in c &&
-                    typeof (c as { startTime: unknown }).startTime === 'number' &&
-                    typeof (c as { endTime: unknown }).endTime === 'number' &&
-                    !isNaN((c as { startTime: number }).startTime) &&
-                    !isNaN((c as { endTime: number }).endTime)
-                )
-                .map((c: Record<string, unknown>) => ({
-                  id: typeof c.id === 'string' && c.id ? c.id : generateClipId(),
-                  videoId,
-                  startTime: Number(c.startTime),
-                  endTime: Number(c.endTime),
-                  tags: Array.isArray(c.tags)
-                    ? c.tags
-                        .filter(
-                          (t: unknown): t is string => typeof t === 'string' && t.trim() !== ''
-                        )
-                        .map((t: string) => t.trim())
-                    : undefined,
-                  createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now(),
-                  updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now(),
-                }));
-            }
-          } catch (e) {
-            console.warn(`Failed to parse data.json in ${folderName}:`, e);
-          }
-        }
-
-        let clipsCount = 0;
-        if (clipsFromDataJson !== null) {
-          await db.transaction('rw', db.clips, async () => {
-            await db.clips.where('videoId').equals(videoId).delete();
-            if (clipsFromDataJson && clipsFromDataJson.length > 0) {
-              await db.clips.bulkPut(clipsFromDataJson);
-            }
-          });
-          clipsCount = clipsFromDataJson.length;
-        } else {
-          clipsCount = await db.clips.where('videoId').equals(videoId).count();
-        }
-
-        const videoFullPath = joinPath(folderFullPath, videoFileName);
-        const videoStatInfo = await stat(videoFullPath);
-        const videoLastModified = videoStatInfo.mtime ? new Date(videoStatInfo.mtime).getTime() : 0;
-        const videoSize = videoStatInfo.size;
-        const videoStreamUrl = convertFileSrc(videoFullPath, 'stream');
-
-        let thumbnailBlob: Blob | undefined = undefined;
-        let duration = 0;
-        let hasCover = false;
-        let coverLastModified: number | undefined = undefined;
-        let coverSize: number | undefined = undefined;
-
-        if (activeCoverFileName) {
-          hasCover = true;
-          try {
-            const coverFullPath = joinPath(folderFullPath, activeCoverFileName);
-            const coverStatInfo = await stat(coverFullPath);
-            coverLastModified = coverStatInfo.mtime ? new Date(coverStatInfo.mtime).getTime() : 0;
-            coverSize = coverStatInfo.size;
-
-            const isCoverUnchanged =
-              existingVideo?.hasCover === true &&
-              existingVideo.coverLastModified === coverLastModified &&
-              existingVideo.coverSize === coverSize &&
-              !!existingVideo.thumbnail;
-
-            if (isCoverUnchanged) {
-              thumbnailBlob = existingVideo.thumbnail;
-            } else {
-              const coverBytes = await readFile(coverFullPath);
-              const ext = activeCoverFileName.split('.').pop()?.toLowerCase() || 'jpeg';
-              const mime =
-                ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-              thumbnailBlob = new Blob([coverBytes], { type: mime });
-            }
-          } catch (err) {
-            console.warn(`Failed to read cover for ${folderName}:`, err);
-          }
-
-          if (
-            existingVideo?.duration &&
-            existingVideo.videoLastModified === videoLastModified &&
-            existingVideo.videoSize === videoSize
-          ) {
-            duration = existingVideo.duration;
-          } else {
-            try {
-              duration = await getVideoDuration(videoStreamUrl);
-            } catch (err) {
-              console.warn(`Failed to get duration for ${folderName}:`, err);
-              duration = existingVideo?.duration || 0;
-            }
-          }
-        } else {
-          hasCover = false;
-          const wasCoverCleared = existingVideo?.hasCover === true;
-          const isVideoUnchanged =
-            existingVideo?.videoLastModified === videoLastModified &&
-            existingVideo.videoSize === videoSize;
-
-          const canReuseGeneratedThumbnail =
-            !wasCoverCleared &&
-            isVideoUnchanged &&
-            !!existingVideo?.thumbnail &&
-            (existingVideo?.duration || 0) > 0 &&
-            existingVideo.hasCover === false;
-
-          if (canReuseGeneratedThumbnail) {
-            thumbnailBlob = existingVideo.thumbnail;
-            duration = existingVideo.duration;
-          } else {
-            try {
-              const thumbResult = await generateVideoThumbnail(videoStreamUrl);
-              thumbnailBlob = thumbResult.blob;
-              duration = thumbResult.duration;
-            } catch (err) {
-              console.warn(`Failed to generate thumbnail for ${folderName}/${videoFileName}:`, err);
-              thumbnailBlob = existingVideo?.thumbnail;
-              duration = existingVideo?.duration || 0;
-            }
-          }
-        }
-
-        const now = Date.now();
-        const video: Video = {
-          id: videoId,
-          name: displayName,
-          folderName,
-          fileName: videoFileName,
-          duration: duration || 0,
-          thumbnail: thumbnailBlob,
-          category: category || existingVideo?.category,
-          actor: actor || existingVideo?.actor,
-          description: description || existingVideo?.description,
-          links: links || existingVideo?.links,
-          clipsCount,
-          createdAt: existingVideo?.createdAt || now,
-          updatedAt: now,
-          hasCover,
-          coverLastModified,
-          coverSize,
-          videoLastModified,
-          videoSize,
-        };
-
-        scannedVideos.push(video);
       } catch (folderErr) {
         console.error(`Error scanning folder ${folderName}:`, folderErr);
       }
     }
 
-    if (scannedVideos.length > 0) {
-      await saveVideos(scannedVideos);
+    // 仅将发生实质变更的视频写入 IndexedDB，避免全表覆盖重写封面 Blob
+    if (videosToSave.length > 0) {
+      await saveVideos(videosToSave);
     }
 
     const scannedVideoIds = new Set(scannedVideos.map((v) => v.id));
-    const allExistingVideos = await db.videos.toArray();
     const staleVideoIds = allExistingVideos
       .filter((v) => !scannedVideoIds.has(v.id))
       .map((v) => v.id);
@@ -566,5 +548,57 @@ export class TauriFileSystemAdapter implements IFileSystemAdapter {
     }
 
     return scannedVideos;
+  }
+
+  /**
+   * 增量扫描指定的子文件夹列表，仅处理变动目录并按差异落库
+   * @param target 根目录引用
+   * @param folderNames 发生变动的一级子文件夹名称列表
+   */
+  async scanFolders(target: DirectoryRef, folderNames: string[]): Promise<boolean> {
+    const rootPath = target.path;
+    if (!rootPath || folderNames.length === 0) {
+      return false;
+    }
+
+    const uniqueFolders = Array.from(new Set(folderNames.filter((f) => f && !f.startsWith('.'))));
+    if (uniqueFolders.length === 0) return false;
+
+    const existingInFolders = await db.videos.where('folderName').anyOf(uniqueFolders).toArray();
+    const existingVideoMap = new Map<string, Video>();
+    for (const v of existingInFolders) {
+      existingVideoMap.set(v.id, v);
+    }
+
+    const activeIds = new Set<string>();
+    const videosToSave: Video[] = [];
+
+    for (const folderName of uniqueFolders) {
+      try {
+        const result = await this.scanSingleFolder(rootPath, folderName, existingVideoMap);
+        if (result) {
+          activeIds.add(result.video.id);
+          if (result.changed) {
+            videosToSave.push(result.video);
+          }
+        }
+      } catch {
+        // 子文件夹已删除或无法访问时，保留其旧记录在 staleVideoIds 中被清理
+      }
+    }
+
+    if (videosToSave.length > 0) {
+      await saveVideos(videosToSave);
+    }
+
+    const staleVideoIds = existingInFolders
+      .filter((v) => !activeIds.has(v.id))
+      .map((v) => v.id);
+
+    if (staleVideoIds.length > 0) {
+      await deleteVideos(staleVideoIds);
+    }
+
+    return videosToSave.length > 0 || staleVideoIds.length > 0;
   }
 }

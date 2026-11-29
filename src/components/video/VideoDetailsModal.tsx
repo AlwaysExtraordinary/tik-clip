@@ -288,8 +288,8 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
   return (
     <Modal state={modalState}>
       <Modal.Backdrop variant="blur">
-        <Modal.Container placement="center" size="lg">
-          <Modal.Dialog className="bg-surface rounded-3xl text-foreground max-h-[90vh] pr-3">
+        <Modal.Container placement="center" scroll="inside" size="lg">
+          <Modal.Dialog className="bg-surface border border-border rounded-3xl text-foreground max-h-[90vh] p-0 overflow-hidden flex flex-col">
             <div
               className="contents"
               onKeyDown={(e: React.KeyboardEvent) => {
@@ -302,11 +302,11 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
             >
               <Modal.CloseTrigger className="absolute top-5 right-5" />
 
-              <Modal.Header className="pb-4 border-b border-border mr-3">
+              <Modal.Header className="px-6 pt-6 pb-4 border-b border-border shrink-0">
                 <Modal.Heading className="text-md">{t('videos.detailsTitle')}</Modal.Heading>
               </Modal.Header>
 
-              <Modal.Body className="py-5 overflow-y-auto pr-3">
+              <Modal.Body className="scrollbar m-0 mt-0 flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-5">
                 <form
                   id="video-details-form"
                   onSubmit={handleSave}
@@ -483,7 +483,7 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
                 </form>
               </Modal.Body>
 
-              <Modal.Footer className="pt-4 border-t border-border flex justify-end gap-2 mr-3">
+              <Modal.Footer className="mt-0 px-6 py-4 border-t border-border flex justify-end gap-2 shrink-0">
                 <Button variant="secondary" size="sm" isDisabled={isSaving} onClick={onClose}>
                   {t('common.cancel')}
                 </Button>

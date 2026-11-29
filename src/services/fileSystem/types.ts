@@ -9,7 +9,7 @@ export interface DirectoryRef {
 
 export interface VideoMediaSource {
   type: 'url' | 'file';
-  src: string; // Web 下为 Blob URL，Tauri 下为 asset:// 流式协议 URL
+  src?: string; // Web 下按需由播放器或缓存层创建 Blob URL，Tauri 下为 stream:// 流式协议 URL
   file?: File; // Web 下为 File 对象
 }
 
@@ -123,4 +123,11 @@ export interface IFileSystemAdapter {
    * 扫描目录中的视频并生成缩略图与索引
    */
   scanVideos(target: DirectoryRef, onProgress?: (progress: ScanProgress) => void): Promise<Video[]>;
+
+  /**
+   * 增量扫描指定的子文件夹列表，仅更新变动视频，避免全库重扫
+   * @param target 根目录引用
+   * @param folderNames 发生变动的一级子文件夹名称列表
+   */
+  scanFolders(target: DirectoryRef, folderNames: string[]): Promise<boolean>;
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { clsx } from 'clsx';
@@ -7,17 +7,32 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { TitleBar } from '@/components/layout/TitleBar';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { useSidebarStore } from '@/stores/sidebarStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
 import { isTauri } from '@/services/fileSystem/index';
+import { getVisibleSidebarTabs } from '@/utils/constants';
+import { SidebarTabId } from '@/types/settings';
 import { cn } from '@/utils/cn';
 
 export const MainLayout: React.FC = () => {
   const { t } = useTranslation();
   const { isOpen, isMobile, openSidebar, closeSidebar, setIsMobile } = useSidebarStore();
+  const sidebarTabOrder = useSettingsStore((state) => state.sidebarTabOrder);
+  const hiddenSidebarTabs = useSettingsStore((state) => state.hiddenSidebarTabs);
   const location = useLocation();
+  const navigate = useNavigate();
 
   const isCoverflow = location.pathname === '/coverflow';
   const [hasVisitedCoverflow, setHasVisitedCoverflow] = useState(isCoverflow);
+
+  // 当前所处顶层导航页被隐藏时，自动跳转至首个可见标签页
+  useEffect(() => {
+    const pathname = location.pathname as SidebarTabId;
+    if (hiddenSidebarTabs.includes(pathname)) {
+      const visibleTabs = getVisibleSidebarTabs(sidebarTabOrder, hiddenSidebarTabs);
+      navigate(visibleTabs[0], { replace: true });
+    }
+  }, [hiddenSidebarTabs, location.pathname, navigate, sidebarTabOrder]);
 
   // 首次访问 Coverflow 时激活挂载，之后保持常驻缓存
   useEffect(() => {
@@ -41,13 +56,13 @@ export const MainLayout: React.FC = () => {
       {/* 桌面端自定义沉浸式标题栏 */}
       <TitleBar />
 
-      <div className="flex flex-1 overflow-hidden relative">
+      <div className="flex flex-1 overflow-hidden relative z-0">
         {/* 移动端侧边栏遮罩 */}
         {isMobile && (
           <div
             onClick={closeSidebar}
             aria-hidden="true"
-            className={`fixed inset-0 z-40 bg-black/40 backdrop-blur-xs transition-opacity duration-300 ${
+            className={`fixed inset-0 z-60 bg-black/40 backdrop-blur-xs transition-opacity duration-300 ${
               isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
             }`}
           />

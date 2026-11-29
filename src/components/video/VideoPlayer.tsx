@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import { VideoControls } from '@/components/video/VideoControls';
+import { releaseThumbnailVideoByUrl } from '@/services/progressThumbnailCache';
 import { ClipProgress } from '@/components/clip/ClipProgress';
 import { usePlayerStore, VideoFitMode } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -13,6 +14,8 @@ import { useWakeLock } from '@/hooks/useWakeLock';
 interface VideoPlayerProps {
   file?: File | null;
   src?: string | null;
+  /** 稳定的视频缓存标识（优先传 videoId，用于缩略图帧缓存跨次命中） */
+  videoCacheKey?: string;
   startTime?: number;
   endTime?: number;
   initialTime?: number;
@@ -43,6 +46,7 @@ interface VideoPlayerProps {
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   file,
   src,
+  videoCacheKey,
   startTime,
   endTime,
   initialTime,
@@ -71,6 +75,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const [videoUrl, setVideoUrl] = useState<string | null>(() => src ?? null);
+  // 标记首次元数据加载与起始时间定位是否已完成（用于避免片段模式从 0 字节处浪费预读）
+  const [isInitialSeekDone, setIsInitialSeekDone] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   // 播放时阻止系统休眠 / 屏幕常亮（预加载时不阻止休眠）
@@ -141,10 +147,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     panOffsetRef.current = panOffset;
   }, [panOffset]);
 
-  // 切换视频或更新视频源时重置平移偏移量与结束标记
+  // 切换视频或更新视频源时重置平移偏移量、结束标记与初始定位状态
   useEffect(() => {
     setPanOffset({ x: 0, y: 0 });
     clipEndedNotifiedRef.current = false;
+    setIsInitialSeekDone(false);
   }, [videoUrl, startTime, endTime]);
 
   // 切换视频显示模式时恢复默认填充显示
@@ -266,6 +273,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setVideoUrl(objectUrl);
 
       return () => {
+        releaseThumbnailVideoByUrl(objectUrl);
         URL.revokeObjectURL(objectUrl);
       };
     }
@@ -787,7 +795,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         (endTime === undefined || initialTime < endTime)
           ? initialTime
           : startTime;
-      video.currentTime = targetTime;
+      // 预加载项处于 preload="metadata" 时，若起点为 0 秒则微调至 0.001s 促使解码首帧展示
+      const seekTarget =
+        isPreloading && targetTime === 0 && video.duration > 0.1 ? 0.001 : targetTime;
+      video.currentTime = seekTarget;
       setCurrentTime(targetTime);
       if (!isPreloading) {
         onCurrentTimeChange?.(targetTime);
@@ -799,6 +810,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onCurrentTimeChange?.(initialTime);
       }
     }
+
+    setIsInitialSeekDone(true);
 
     // 非预加载状态下自动播放，预加载状态下确保暂停在起始位置
     if (!isPreloading && !isExiting) {
@@ -893,6 +906,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     [onRevealInExplorer, onGoToVideoDetail, toggleClipPanel]
   );
 
+  // 分级预加载策略：非激活预载项及尚未完成起点 seek 的非零起点片段仅预读元数据，避免从文件头浪费磁盘 I/O
+  const effectivePreload: 'auto' | 'metadata' =
+    isPreloading || isExiting || (isClipMode && (startTime ?? 0) > 0 && !isInitialSeekDone)
+      ? 'metadata'
+      : 'auto';
+
   return (
     <div
       ref={containerRef}
@@ -917,7 +936,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <video
             ref={videoRef}
             src={videoUrl}
-            preload="auto"
+            preload={effectivePreload}
             onLoadedMetadata={handleLoadedMetadata}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleVideoEnded}
@@ -1014,6 +1033,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onVolumeChange={setVolume}
             onToggleMute={toggleMute}
             videoUrl={showThumbnailPreview ? videoUrl : null}
+            videoCacheKey={videoCacheKey}
           />
         )}
       </div>

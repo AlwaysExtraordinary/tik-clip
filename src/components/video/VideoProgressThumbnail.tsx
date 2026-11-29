@@ -2,29 +2,31 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { cn } from '@/utils/cn';
 import { formatTime } from '@/utils/time';
 import { debounce } from '@/utils/common';
+import {
+  THUMB_BASE_WIDTH,
+  THUMB_MAX_HEIGHT,
+  MAX_CACHE_SIZE,
+  globalThumbSizeCache,
+  OffscreenDecoderEntry,
+  acquireOffscreenDecoder,
+  scheduleOffscreenDecoderRelease,
+  getVideoFrameCache,
+} from '@/services/progressThumbnailCache';
 
 interface VideoProgressThumbnailProps {
-  /** 视频源 URL（与主播放器共享同一 Object URL 或 Tauri 资源 URL） */
+  /** 视频源 URL（与主播放器共享同一 Object URL 或 Tauri 流式 URL） */
   videoUrl: string;
+  /** 稳定的视频缓存标识（优先传 videoId，避免 Web 端 Blob URL 变化导致缓存失效） */
+  cacheKey?: string;
   /** 要预览的绝对时间（秒） */
   hoverTime: number;
   /** 悬浮框水平像素位置（相对于进度条容器） */
   position: number;
   /** 进度条容器宽度，用于边界限制 */
   containerWidth: number;
-  /** 当前是否处于悬停显示状态（隐藏时保留离屏 video 以避免反复重载） */
+  /** 当前是否处于悬停显示状态 */
   visible?: boolean;
 }
-
-/** 缩略图基准宽度（像素），高度根据视频宽高比动态计算 */
-const THUMB_BASE_WIDTH = 200;
-/** 缩略图最大高度限制，防止竖屏视频缩略图过高 */
-const THUMB_MAX_HEIGHT = 250;
-
-/** 单个视频的 LRU 缓存最大容量 */
-const MAX_CACHE_SIZE = 60;
-/** 模块级最多保留缓存的视频数量 */
-const MAX_CACHED_VIDEOS = 3;
 
 /** 时间量化精度（秒），将 hover 时间向下取整到此精度 */
 const TIME_QUANTUM = 1;
@@ -32,51 +34,22 @@ const TIME_QUANTUM = 1;
 /** seek 节流间隔（毫秒） */
 const THROTTLE_MS = 70;
 
-/** 模块级跨挂载缩略图帧缓存：videoUrl -> (quantizedTime -> dataUrl) */
-const globalFrameCache = new Map<string, Map<number, string>>();
-/** 模块级视频缩略图尺寸缓存：videoUrl -> { width, height } */
-const globalThumbSizeCache = new Map<string, { width: number; height: number }>();
-
-/**
- * 获取或创建指定视频 URL 对应的帧缓存 Map（按最近使用维护视频级 LRU）
- * @param videoUrl 视频源 URL
- */
-function getVideoFrameCache(videoUrl: string): Map<number, string> {
-  let cache = globalFrameCache.get(videoUrl);
-  if (cache) {
-    // 刷新 LRU 顺序
-    globalFrameCache.delete(videoUrl);
-    globalFrameCache.set(videoUrl, cache);
-    return cache;
-  }
-
-  cache = new Map<number, string>();
-  globalFrameCache.set(videoUrl, cache);
-  if (globalFrameCache.size > MAX_CACHED_VIDEOS) {
-    const oldestUrl = globalFrameCache.keys().next().value;
-    if (oldestUrl !== undefined) {
-      globalFrameCache.delete(oldestUrl);
-      globalThumbSizeCache.delete(oldestUrl);
-    }
-  }
-  return cache;
-}
-
 /**
  * 视频进度条缩略图预览组件
  *
- * 使用离屏 <video> + <canvas> 按需捕获视频帧，
- * 并通过模块级 LRU 缓存 + 节流 seek 保持跨悬停流畅性。
+ * 使用可跨控制栏显隐周期复用的离屏 <video> + <canvas> 按需捕获视频帧，
+ * 并通过基于稳定 videoId 的模块级 LRU 缓存 + 节流 seek 减少重复磁盘读取。
  */
 export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
   videoUrl,
+  cacheKey,
   hoverTime,
   position,
   containerWidth,
   visible = true,
 }) => {
-  const offscreenVideoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const effectiveCacheKey = cacheKey || videoUrl;
+  const decoderRef = useRef<OffscreenDecoderEntry | null>(null);
   const lastSeekTimeRef = useRef<number>(-1);
   const debouncedSeekRef = useRef<(((time: number) => void) & { cancel: () => void }) | null>(null);
   const seekTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -86,43 +59,23 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
   const quantizedTime = Math.floor(hoverTime / TIME_QUANTUM) * TIME_QUANTUM;
 
   const [thumbnailSrc, setThumbnailSrc] = useState<string | null>(
-    () => getVideoFrameCache(videoUrl).get(quantizedTime) ?? null
+    () => getVideoFrameCache(effectiveCacheKey).get(quantizedTime) ?? null
   );
   const [isReady, setIsReady] = useState(false);
   const [thumbSize, setThumbSize] = useState(
-    () => globalThumbSizeCache.get(videoUrl) ?? { width: THUMB_BASE_WIDTH, height: 90 }
+    () => globalThumbSizeCache.get(effectiveCacheKey) ?? { width: THUMB_BASE_WIDTH, height: 90 }
   );
 
-  // 初始化离屏 video 和 canvas
+  // 获取或复用离屏 video 和 canvas，卸载时延迟回收而非立即销毁
   useEffect(() => {
-    setIsReady(false);
-    const cachedSize = globalThumbSizeCache.get(videoUrl);
+    const cachedSize = globalThumbSizeCache.get(effectiveCacheKey);
     if (cachedSize) {
       setThumbSize(cachedSize);
     }
 
-    const video = document.createElement('video');
-    // 设置 crossOrigin 为 anonymous，防止 Tauri asset 协议跨域污染 Canvas 导致 toDataURL 失败
-    video.crossOrigin = 'anonymous';
-    video.preload = 'metadata';
-    video.muted = true;
-    video.playsInline = true;
-    // 隐藏在 DOM 外，不可见不可交互
-    video.style.position = 'fixed';
-    video.style.top = '-9999px';
-    video.style.left = '-9999px';
-    video.style.width = '1px';
-    video.style.height = '1px';
-    video.style.opacity = '0';
-    video.style.pointerEvents = 'none';
-    video.src = videoUrl;
-    document.body.appendChild(video);
-    offscreenVideoRef.current = video;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = cachedSize?.width ?? THUMB_BASE_WIDTH;
-    canvas.height = cachedSize?.height ?? 90; // 初始值，loadedmetadata 后按实际比例更新
-    canvasRef.current = canvas;
+    const entry = acquireOffscreenDecoder(effectiveCacheKey, videoUrl);
+    decoderRef.current = entry;
+    const { video, canvas } = entry;
 
     const handleLoaded = () => {
       const vw = video.videoWidth;
@@ -136,15 +89,17 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
         canvas.width = finalWidth;
         canvas.height = finalHeight;
         const nextSize = { width: finalWidth, height: finalHeight };
-        globalThumbSizeCache.set(videoUrl, nextSize);
+        globalThumbSizeCache.set(effectiveCacheKey, nextSize);
         setThumbSize(nextSize);
       }
+      entry.isReady = true;
       setIsReady(true);
     };
 
-    if (video.readyState >= 1) {
+    if (entry.isReady || video.readyState >= 1) {
       handleLoaded();
     } else {
+      setIsReady(false);
       video.addEventListener('loadedmetadata', handleLoaded);
       video.addEventListener('loadeddata', handleLoaded);
     }
@@ -158,42 +113,37 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
       }
       isSeeking.current = false;
       pendingTimeRef.current = null;
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
-      if (video.parentNode) {
-        document.body.removeChild(video);
-      }
-      offscreenVideoRef.current = null;
-      canvasRef.current = null;
-
-      // 清理防抖定时器
+      decoderRef.current = null;
       debouncedSeekRef.current?.cancel();
+      scheduleOffscreenDecoderRelease(entry);
     };
-  }, [videoUrl]);
+  }, [effectiveCacheKey, videoUrl]);
 
-  /** 将当前 video 帧绘制到 canvas 并返回 data URL */
+  // 将当前 video 帧绘制到 canvas 并返回 data URL
   const captureFrame = useCallback((): string | null => {
-    const video = offscreenVideoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || video.readyState < 2) return null;
+    const entry = decoderRef.current;
+    if (!entry || entry.video.readyState < 2) return null;
 
     try {
-      const ctx = canvas.getContext('2d');
+      const ctx = entry.canvas.getContext('2d');
       if (!ctx) return null;
 
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.7);
+      ctx.drawImage(entry.video, 0, 0, entry.canvas.width, entry.canvas.height);
+      return entry.canvas.toDataURL('image/jpeg', 0.7);
     } catch (err) {
       console.warn('Failed to capture frame from video canvas:', err);
       return null;
     }
   }, []);
 
-  /** LRU 写入并淘汰最早插入的 key */
+  /**
+   * LRU 写入并淘汰最早插入的 key
+   * @param time 量化后的时间戳（秒）
+   * @param dataUrl 缩略图 Data URL
+   */
   const saveCachedFrame = useCallback(
     (time: number, dataUrl: string) => {
-      const cache = getVideoFrameCache(videoUrl);
+      const cache = getVideoFrameCache(effectiveCacheKey);
       if (cache.has(time)) {
         cache.delete(time);
       }
@@ -205,16 +155,20 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
         }
       }
     },
-    [videoUrl]
+    [effectiveCacheKey]
   );
 
   const doSeekRef = useRef<(time: number) => void>(() => {});
 
-  /** 实际执行 seek 并在完成后捕获帧 */
+  /**
+   * 实际执行 seek 并在完成后捕获帧
+   * @param targetQuantizedTime 目标量化时间戳（秒）
+   */
   const doSeek = useCallback(
     (targetQuantizedTime: number) => {
-      const video = offscreenVideoRef.current;
-      if (!video) return;
+      const entry = decoderRef.current;
+      if (!entry) return;
+      const { video } = entry;
 
       // 如果尚未准备好元数据，记录待 seek 的时间，等 handleLoaded 触发时处理
       if (!isReady) {
@@ -223,7 +177,7 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
       }
 
       // 已缓存则直接使用
-      const cached = getVideoFrameCache(videoUrl).get(targetQuantizedTime);
+      const cached = getVideoFrameCache(effectiveCacheKey).get(targetQuantizedTime);
       if (cached) {
         setThumbnailSrc(cached);
         return;
@@ -295,7 +249,7 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
         isSeeking.current = false;
       }
     },
-    [isReady, videoUrl, captureFrame, saveCachedFrame]
+    [isReady, effectiveCacheKey, captureFrame, saveCachedFrame]
   );
 
   useEffect(() => {
@@ -328,7 +282,7 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
     }
 
     // 缓存命中：立即展示，无需 seek，并取消挂起的防抖请求
-    const cached = getVideoFrameCache(videoUrl).get(quantizedTime);
+    const cached = getVideoFrameCache(effectiveCacheKey).get(quantizedTime);
     if (cached) {
       debouncedSeekRef.current?.cancel();
       setThumbnailSrc(cached);
@@ -352,7 +306,7 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
     return () => {
       debouncedSeekRef.current?.cancel();
     };
-  }, [quantizedTime, videoUrl, visible]);
+  }, [quantizedTime, effectiveCacheKey, visible]);
 
   if (!visible) {
     return null;

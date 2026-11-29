@@ -1,9 +1,23 @@
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FsChangedPayload {
+    folders: Vec<String>,
+    full_rescan: bool,
+}
+
+enum WatchChange {
+    Folder(String),
+    FullRescan,
+}
 
 pub struct WatcherState {
     watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
@@ -17,14 +31,65 @@ impl Default for WatcherState {
     }
 }
 
-// 启动目录文件变动监听（带防抖通知）
+/// 从变动路径中提取受影响的一级子目录名称（隐藏目录返回 Ignore，根目录自身或无法匹配返回 FullRescan）
+enum PathClassify {
+    Folder(String),
+    Ignore,
+    FullRescan,
+}
+
+fn classify_event_path(root: &Path, event_path: &Path) -> PathClassify {
+    let rel_first_comp: Option<String> = if let Ok(rel) = event_path.strip_prefix(root) {
+        match rel.components().next() {
+            Some(Component::Normal(name)) => Some(name.to_string_lossy().to_string()),
+            None => return PathClassify::FullRescan,
+            _ => return PathClassify::FullRescan,
+        }
+    } else {
+        // Windows 盘符或路径大小写差异兜底匹配
+        #[cfg(target_os = "windows")]
+        {
+            let root_comps: Vec<String> = root
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                .collect();
+            let event_comps: Vec<_> = event_path.components().collect();
+            if event_comps.len() >= root_comps.len()
+                && root_comps
+                    .iter()
+                    .zip(event_comps.iter())
+                    .all(|(r, e)| *r == e.as_os_str().to_string_lossy().to_lowercase())
+            {
+                match event_comps.get(root_comps.len()) {
+                    Some(Component::Normal(name)) => Some(name.to_string_lossy().to_string()),
+                    None => return PathClassify::FullRescan,
+                    _ => return PathClassify::FullRescan,
+                }
+            } else {
+                return PathClassify::FullRescan;
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            return PathClassify::FullRescan;
+        }
+    };
+
+    match rel_first_comp {
+        Some(name) if name.is_empty() || name.starts_with('.') => PathClassify::Ignore,
+        Some(name) => PathClassify::Folder(name),
+        None => PathClassify::FullRescan,
+    }
+}
+
+// 启动目录文件变动监听（单线程尾防抖聚合，仅通知受影响的一级子目录）
 #[tauri::command]
 fn start_watching_directory(
     path: String,
     app: AppHandle,
     state: State<'_, WatcherState>,
 ) -> Result<(), String> {
-    let watch_path = Path::new(&path);
+    let watch_path = PathBuf::from(&path);
     if !watch_path.exists() {
         return Err(format!("Path does not exist: {}", path));
     }
@@ -34,34 +99,77 @@ fn start_watching_directory(
         .lock()
         .map_err(|e| format!("Lock error: {}", e))?;
 
-    // 释放之前的监听器
+    // 释放之前的监听器（同时关闭其 channel，自动回收旧防抖线程）
     *watcher_lock = None;
 
+    let (tx, rx) = mpsc::channel::<WatchChange>();
     let app_clone = app.clone();
-    let last_trigger = Arc::new(Mutex::new(Instant::now()));
-    let last_event_id = Arc::new(AtomicU64::new(0));
 
+    // 单一后台防抖聚合线程：650ms 静默期后一次性发送汇总变动，避免双触发与频繁创建线程
+    std::thread::spawn(move || {
+        let debounce_window = Duration::from_millis(650);
+        loop {
+            let first = match rx.recv() {
+                Ok(msg) => msg,
+                Err(_) => break,
+            };
+
+            let mut folders = HashSet::new();
+            let mut full_rescan = false;
+
+            match first {
+                WatchChange::Folder(f) => {
+                    folders.insert(f);
+                }
+                WatchChange::FullRescan => {
+                    full_rescan = true;
+                }
+            }
+
+            loop {
+                match rx.recv_timeout(debounce_window) {
+                    Ok(WatchChange::Folder(f)) => {
+                        folders.insert(f);
+                    }
+                    Ok(WatchChange::FullRescan) => {
+                        full_rescan = true;
+                    }
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+
+            let payload = FsChangedPayload {
+                folders: if full_rescan {
+                    Vec::new()
+                } else {
+                    folders.into_iter().collect()
+                },
+                full_rescan,
+            };
+            let _ = app_clone.emit("app://fs-changed", payload);
+        }
+    });
+
+    let root_for_cb = watch_path.clone();
     let mut watcher = RecommendedWatcher::new(
         move |res: notify::Result<Event>| match res {
             Ok(event) => match event.kind {
                 EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) => {
-                    let mut last = last_trigger.lock().unwrap();
-                    let now = Instant::now();
-                    // 600ms 防抖
-                    if now.duration_since(*last) > Duration::from_millis(600) {
-                        *last = now;
-                        let _ = app_clone.emit("app://fs-changed", ());
-                    } else {
-                        *last = now;
-                        let app_inner = app_clone.clone();
-                        let event_id = last_event_id.fetch_add(1, Ordering::SeqCst) + 1;
-                        let id_holder = last_event_id.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(650));
-                            if id_holder.load(Ordering::SeqCst) == event_id {
-                                let _ = app_inner.emit("app://fs-changed", ());
+                    if event.paths.is_empty() {
+                        let _ = tx.send(WatchChange::FullRescan);
+                        return;
+                    }
+                    for p in &event.paths {
+                        match classify_event_path(&root_for_cb, p) {
+                            PathClassify::Folder(folder) => {
+                                let _ = tx.send(WatchChange::Folder(folder));
                             }
-                        });
+                            PathClassify::FullRescan => {
+                                let _ = tx.send(WatchChange::FullRescan);
+                            }
+                            PathClassify::Ignore => {}
+                        }
                     }
                 }
                 _ => {}
@@ -75,7 +183,7 @@ fn start_watching_directory(
     .map_err(|e| format!("Failed to initialize watcher: {}", e))?;
 
     watcher
-        .watch(watch_path, RecursiveMode::Recursive)
+        .watch(&watch_path, RecursiveMode::Recursive)
         .map_err(|e| format!("Failed to start watch path: {}", e))?;
 
     *watcher_lock = Some(watcher);

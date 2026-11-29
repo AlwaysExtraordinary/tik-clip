@@ -36,6 +36,8 @@ interface VideoControlsProps {
   onToggleMute?: () => void;
   /** 视频源 URL，传入后在进度条悬停时显示缩略图预览 */
   videoUrl?: string | null;
+  /** 稳定的视频缓存标识（优先传 videoId） */
+  videoCacheKey?: string;
 }
 
 export const VideoControls: React.FC<VideoControlsProps> = ({
@@ -62,6 +64,7 @@ export const VideoControls: React.FC<VideoControlsProps> = ({
   onVolumeChange,
   onToggleMute,
   videoUrl,
+  videoCacheKey,
 }) => {
   const { t } = useTranslation();
   // 更多操作菜单状态
@@ -143,6 +146,7 @@ export const VideoControls: React.FC<VideoControlsProps> = ({
           startTimeOffset={startTimeOffset}
           clipDuration={clipDuration}
           videoUrl={videoUrl}
+          videoCacheKey={videoCacheKey}
         />
       </div>
 

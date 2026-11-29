@@ -123,10 +123,6 @@ export const VideoDetailPage: React.FC = () => {
       if (!preloadedSrc && !preloadedFile && activeDirectory && hasDirectoryPermission) {
         try {
           const mediaSource = await getVideoMediaSource(activeDirectory, v.folderName, v.fileName);
-          // Web 端若获取到 File 对象，释放适配器生成的临时 Blob URL 并由 VideoPlayer 统一接管生命周期
-          if (mediaSource.file && mediaSource.src?.startsWith('blob:')) {
-            URL.revokeObjectURL(mediaSource.src);
-          }
           setVideoFile(mediaSource.file || null);
           setVideoSrc(mediaSource.file ? null : mediaSource.src || null);
         } catch (fileErr) {
@@ -304,6 +300,7 @@ export const VideoDetailPage: React.FC = () => {
           <VideoPlayer
             file={videoFile}
             src={videoSrc}
+            videoCacheKey={video.id}
             initialTime={initialTime}
             showScissorsButton={true}
             onCurrentTimeChange={handleCurrentTimeChange}
