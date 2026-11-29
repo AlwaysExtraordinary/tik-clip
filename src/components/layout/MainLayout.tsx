@@ -8,6 +8,7 @@ import { TitleBar } from '@/components/layout/TitleBar';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { useSidebarStore } from '@/stores/sidebarStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
+import { isTauri } from '@/services/fileSystem/index';
 import { cn } from '@/utils/cn';
 
 export const MainLayout: React.FC = () => {
@@ -55,22 +56,28 @@ export const MainLayout: React.FC = () => {
         {/* 侧边栏 */}
         <Sidebar />
 
-        {/* 展开侧边栏按钮 (收起时显示) */}
-        <button
-          onClick={openSidebar}
-          aria-label={t('nav.expandSidebar')}
-          title={t('nav.expandSidebar')}
-          className={cn(
-            `fixed bottom-2.5 left-3 z-30 size-7 rounded-lg hover:bg-surface-hover active:bg-surface-active
-             text-foreground-muted hover:text-foreground backdrop-blur-md flex items-center 
-             justify-center active:scale-95 transition-all duration-300 cursor-pointer `,
-            !isOpen
-              ? 'opacity-100 scale-100 pointer-events-auto'
-              : 'opacity-0 scale-75 pointer-events-none'
-          )}
-        >
-          <Icon icon="lucide:panel-left-open" className="size-4.5" />
-        </button>
+        {/* 非桌面端（无 TitleBar）且侧边栏收起时，在左下角保留展开按钮兜底 */}
+        {!isTauri() && (
+          <button
+            type="button"
+            inert={isOpen}
+            onClick={openSidebar}
+            aria-label={t('nav.toggleSidebar')}
+            aria-expanded={isOpen}
+            aria-controls="app-sidebar"
+            title={t('nav.expandSidebar')}
+            className={cn(
+              `fixed bottom-2.5 left-3 z-30 size-7 pointer-coarse:size-11 rounded-lg hover:bg-surface-hover active:bg-surface-active
+               text-foreground-muted hover:text-foreground backdrop-blur-md flex items-center 
+               justify-center active:scale-95 transition-all duration-300 cursor-pointer`,
+              !isOpen
+                ? 'opacity-100 scale-100 pointer-events-auto'
+                : 'opacity-0 scale-75 pointer-events-none'
+            )}
+          >
+            <Icon icon="lucide:panel-left-open" className="size-4.5" aria-hidden="true" />
+          </button>
+        )}
 
         {/* 主内容区域 */}
         <main className="flex-1 h-full overflow-hidden relative flex flex-col">

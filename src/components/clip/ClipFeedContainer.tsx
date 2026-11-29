@@ -25,6 +25,8 @@ export interface MediaSourceData {
 
 interface ClipFeedContainerProps {
   shuffleQueue: ShuffleQueue;
+  /** 队列版本号（队列全量重洗时递增，用于触发预加载与位置同步） */
+  queueVersion?: number;
   loadMediaSource: (item: ShuffleItem) => Promise<MediaSourceData | null>;
   initialIndex?: number;
   initialTime?: number;
@@ -67,6 +69,7 @@ function isPhysicalMouseWheel(e: WheelEvent): boolean {
  */
 export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   shuffleQueue,
+  queueVersion = 0,
   loadMediaSource,
   initialIndex = 0,
   initialTime,
@@ -92,22 +95,24 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   const [, setContainerHeight] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // 引用与标志：记录容器上一已知高度、初次挂载状态、尺寸变更防抖状态等
+  // 引用与标志：记录容器上一已知高度、初次挂载状态、尺寸变更防抖状态、程序化翻页预期索引等
   const prevHeightRef = useRef<number>(0);
   const isInitialMountedRef = useRef<boolean>(false);
   const isResizingRef = useRef<boolean>(false);
+  const initialIndexRef = useRef<number>(safeInitialIndex);
+  const pendingTargetIndexRef = useRef<number | null>(null);
 
-  // 媒体源状态映射：clipId -> MediaSourceData
+  // 媒体源状态映射：videoId -> MediaSourceData（按视频 ID 共享并随滑动窗口淘汰）
   const [mediaMap, setMediaMap] = useState<Record<string, MediaSourceData>>({});
 
-  // 保持最新 mediaMap 引用，供异步预加载回调中读取最新映射，避免作为 Effect 依赖项引起卸载/取消链式抖动
+  // 保持最新 mediaMap 引用，供异步预加载回调读取最新映射
   const mediaMapRef = useRef(mediaMap);
   useEffect(() => {
     mediaMapRef.current = mediaMap;
   }, [mediaMap]);
 
-  // 正在请求中的媒体源 ID 集合，避免重复并发发起相同片段的加载
-  const loadingClipIdsRef = useRef<Set<string>>(new Set());
+  // 正在请求中的视频 ID 集合，避免重复并发发起相同视频的加载
+  const loadingVideoIdsRef = useRef<Set<string>>(new Set());
 
   // 尺寸变更防抖实例引用
   const endResizingRef = useRef<((() => void) & { cancel: () => void }) | null>(null);
@@ -130,18 +135,35 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     currentIndexRef.current = currentIndex;
   }, [currentIndex]);
 
-  // 当外部洗牌队列总数或内容重置，且当前索引超出有效边界时，自适应重置回首项
+  // 当外部洗牌队列缩容导致当前索引严格超出有效范围（含末尾提示卡 totalCount）时，自适应重置回首项
   useEffect(() => {
-    if (
-      currentIndex >= shuffleQueue.totalCount &&
-      shuffleQueue.totalCount > 0 &&
-      initialIndex === 0
-    ) {
+    if (currentIndexRef.current > shuffleQueue.totalCount && shuffleQueue.totalCount > 0) {
+      pendingTargetIndexRef.current = null;
       currentIndexRef.current = 0;
       setCurrentIndex(0);
+      setMaxRenderedIndex(3);
+      shuffleQueue.setIndex(0);
       containerRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+      const firstItem = shuffleQueue.getItemAt(0);
+      if (firstItem) {
+        onCurrentClipChange?.(firstItem);
+      }
     }
-  }, [currentIndex, initialIndex, shuffleQueue.totalCount]);
+  }, [onCurrentClipChange, shuffleQueue, shuffleQueue.totalCount]);
+
+  // 当外部全量重洗队列（如刷新重看或异常兜底重建）时，将视口与索引同步回首项
+  const prevQueueVersionRef = useRef(queueVersion);
+  useEffect(() => {
+    if (prevQueueVersionRef.current === queueVersion) {
+      return;
+    }
+    prevQueueVersionRef.current = queueVersion;
+    pendingTargetIndexRef.current = null;
+    currentIndexRef.current = 0;
+    setCurrentIndex(0);
+    setMaxRenderedIndex(3);
+    containerRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [queueVersion]);
 
   // 标记尺寸变更（全屏切换/窗口缩放）中，暂时静默滚动结算，防止过渡帧误触发跳集
   const markResizing = useCallback(() => {
@@ -165,9 +187,9 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
       // 初次挂载：若有指定非 0 起始索引则执行初始定位
       if (!isInitialMountedRef.current) {
         isInitialMountedRef.current = true;
-        if (safeInitialIndex > 0) {
+        if (initialIndexRef.current > 0) {
           container.scrollTo({
-            top: safeInitialIndex * newHeight,
+            top: initialIndexRef.current * newHeight,
             behavior: 'instant' as ScrollBehavior,
           });
         }
@@ -192,47 +214,92 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
       observer.disconnect();
       endResizingRef.current?.cancel();
     };
-  }, [initialIndex, markResizing, safeInitialIndex]);
+  }, [markResizing]);
 
   /**
-   * 后台异步预加载当前项及前后相邻项（前后各 1 项）的视频媒体源
+   * 后台异步预加载当前项及前后相邻项（前后各 1 项）的视频媒体源，
+   * 按 video.id 共享缓存并在滑出窗口后释放不再使用的 Blob URL
    */
   useEffect(() => {
-    const preloadIndices = [
-      currentIndex,
-      currentIndex + 1,
-      currentIndex - 1,
-    ].filter((idx) => idx >= 0 && idx < shuffleQueue.totalCount);
+    const preloadIndices = [currentIndex, currentIndex + 1, currentIndex - 1].filter(
+      (idx) => idx >= 0 && idx < shuffleQueue.totalCount
+    );
+
+    const activeVideoIds = new Set<string>();
+    const itemsToLoad: ShuffleItem[] = [];
 
     for (const idx of preloadIndices) {
       const item = shuffleQueue.getItemAt(idx);
       if (!item) continue;
 
-      const clipId = item.clip.id;
-      if (mediaMapRef.current[clipId] || loadingClipIdsRef.current.has(clipId)) continue;
+      const videoId = item.video.id;
+      activeVideoIds.add(videoId);
+      if (!mediaMapRef.current[videoId] && !loadingVideoIdsRef.current.has(videoId)) {
+        itemsToLoad.push(item);
+      }
+    }
 
-      loadingClipIdsRef.current.add(clipId);
+    // 清理滑出活跃窗口（前/中/后）的媒体源缓存
+    setMediaMap((prev) => {
+      let changed = false;
+      const next: Record<string, MediaSourceData> = {};
+      for (const [vid, entry] of Object.entries(prev)) {
+        if (activeVideoIds.has(vid)) {
+          next[vid] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    for (const item of itemsToLoad) {
+      const videoId = item.video.id;
+      if (loadingVideoIdsRef.current.has(videoId)) continue;
+      loadingVideoIdsRef.current.add(videoId);
 
       void (async () => {
         try {
           const source = await loadMediaSource(item);
           if (!source) return;
 
+          // Web 端若已拿到 File 对象，立即释放适配器创建的临时 Blob URL，交由 VideoPlayer 统一管理生命周期
+          if (source.file && source.src?.startsWith('blob:')) {
+            URL.revokeObjectURL(source.src);
+          }
+
+          const normalizedSource: MediaSourceData = source.file
+            ? { file: source.file, src: null }
+            : { src: source.src ?? null };
+
+          // 若加载完成时该视频已不在活跃窗口内，直接丢弃
+          const latestWindow = [
+            currentIndexRef.current,
+            currentIndexRef.current + 1,
+            currentIndexRef.current - 1,
+          ];
+          const stillNeeded = latestWindow.some(
+            (idx) => shuffleQueue.getItemAt(idx)?.video.id === videoId
+          );
+          if (!stillNeeded) {
+            return;
+          }
+
           setMediaMap((prev) => {
-            if (prev[clipId]) return prev;
+            if (prev[videoId]) return prev;
             return {
               ...prev,
-              [clipId]: source,
+              [videoId]: normalizedSource,
             };
           });
         } catch (err) {
-          console.warn(`Failed to preload media for clip ${clipId}:`, err);
+          console.warn(`Failed to preload media for video ${videoId}:`, err);
         } finally {
-          loadingClipIdsRef.current.delete(clipId);
+          loadingVideoIdsRef.current.delete(videoId);
         }
       })();
     }
-  }, [currentIndex, loadMediaSource, shuffleQueue, shuffleQueue.totalCount]);
+  }, [currentIndex, loadMediaSource, queueVersion, shuffleQueue, shuffleQueue.totalCount]);
 
   // 滚动吸附完成结算
   const handleScrollSettle = useCallback(() => {
@@ -242,6 +309,7 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    pendingTargetIndexRef.current = null;
     const h = container.clientHeight || 1;
     const maxIdx = shuffleQueue.totalCount;
     const targetIdx = Math.min(maxIdx, Math.max(0, Math.round(container.scrollTop / h)));
@@ -266,10 +334,12 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    const baseIdx = pendingTargetIndexRef.current ?? currentIndexRef.current;
     const maxIdx = shuffleQueue.totalCount;
-    if (currentIndexRef.current >= maxIdx) return;
+    if (baseIdx >= maxIdx) return;
 
-    const nextIdx = currentIndexRef.current + 1;
+    const nextIdx = baseIdx + 1;
+    pendingTargetIndexRef.current = nextIdx;
     setMaxRenderedIndex((prev) => Math.max(prev, nextIdx + 3));
     const h = container.clientHeight || 1;
     container.scrollTo({ top: nextIdx * h, behavior: 'smooth' });
@@ -278,18 +348,23 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   // 程序化切换至上一个片段
   const triggerPrevious = useCallback(() => {
     const container = containerRef.current;
-    if (!container || currentIndexRef.current <= 0) return;
+    if (!container) return;
 
-    const prevIdx = currentIndexRef.current - 1;
+    const baseIdx = pendingTargetIndexRef.current ?? currentIndexRef.current;
+    if (baseIdx <= 0) return;
+
+    const prevIdx = Math.max(0, baseIdx - 1);
+    pendingTargetIndexRef.current = prevIdx;
     const h = container.clientHeight || 1;
-    container.scrollTo({ top: Math.max(0, prevIdx * h), behavior: 'smooth' });
+    container.scrollTo({ top: prevIdx * h, behavior: 'smooth' });
   }, []);
 
-  // 当处于末尾已看完提示卡片时，监听键盘向上键以返回上一片段
+  // 当处于末尾已看完提示卡片时，监听键盘向上键与全局多媒体上一曲事件以返回上一片段
   useEffect(() => {
     if (currentIndex !== shuffleQueue.totalCount) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -307,8 +382,16 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
       }
     };
 
+    const handleMediaPrevious = () => {
+      triggerPrevious();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('tik-clip:media-previous', handleMediaPrevious);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('tik-clip:media-previous', handleMediaPrevious);
+    };
   }, [currentIndex, shuffleQueue.totalCount, triggerPrevious]);
 
   /**
@@ -352,20 +435,38 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   }, [triggerNext, triggerPrevious]);
 
   /**
-   * 监听原生 scrollend 事件，在滚动与吸附完全就位后进行结算
+   * 监听原生 scrollend 事件，并在不支持 scrollend 的环境使用防抖 scroll 兜底结算
    */
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    const supportsScrollEnd = 'onscrollend' in window;
+    const debouncedSettle = debounce(() => {
+      handleScrollSettle();
+    }, 150);
+
     const onScrollEnd = () => {
+      debouncedSettle.cancel();
       handleScrollSettle();
     };
 
-    container.addEventListener('scrollend', onScrollEnd);
+    const onScroll = () => {
+      if (!supportsScrollEnd) {
+        debouncedSettle();
+      }
+    };
+
+    if (supportsScrollEnd) {
+      container.addEventListener('scrollend', onScrollEnd);
+    } else {
+      container.addEventListener('scroll', onScroll, { passive: true });
+    }
 
     return () => {
+      debouncedSettle.cancel();
       container.removeEventListener('scrollend', onScrollEnd);
+      container.removeEventListener('scroll', onScroll);
     };
   }, [handleScrollSettle]);
 
@@ -387,8 +488,10 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
 
   // 刷新重看处理：重置容器滚动位置与当前索引，并触发外部重新洗牌
   const handleRefresh = useCallback(() => {
+    pendingTargetIndexRef.current = null;
     currentIndexRef.current = 0;
     setCurrentIndex(0);
+    setMaxRenderedIndex(3);
     containerRef.current?.scrollTo({ top: 0, behavior: 'instant' });
     onRefresh?.();
   }, [onRefresh]);
@@ -444,7 +547,7 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
 
         // 预渲染前后各 1 项（共维持 3 个播放器实例），保证滑动切换时展示真实的起始视频帧
         const isNearCurrent = Math.abs(index - currentIndex) <= 1;
-        const mediaSource = mediaMap[item.clip.id];
+        const mediaSource = mediaMap[item.video.id];
         const isActive = index === currentIndex;
 
         return (

@@ -5,7 +5,8 @@
     "coverflow": "Coverflow",
     "settings": "Settings",
     "collapseSidebar": "Collapse Sidebar",
-    "expandSidebar": "Expand Sidebar"
+    "expandSidebar": "Expand Sidebar",
+    "toggleSidebar": "Toggle Sidebar"
   },
   "settings": {
     "title": "Settings",

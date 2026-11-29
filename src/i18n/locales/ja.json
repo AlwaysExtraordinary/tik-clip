@@ -5,7 +5,8 @@
     "coverflow": "カバーフロー",
     "settings": "設定",
     "collapseSidebar": "サイドバーを折りたたむ",
-    "expandSidebar": "サイドバーを展開"
+    "expandSidebar": "サイドバーを展開",
+    "toggleSidebar": "サイドバーを切り替え"
   },
   "settings": {
     "title": "設定",

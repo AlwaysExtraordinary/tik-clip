@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
@@ -26,25 +26,22 @@ export const ClipsPage: React.FC = () => {
     [directoryRef, directoryHandle]
   );
 
-  const {
-    shuffleQueue,
-    currentShuffleItem,
-    lastPlaybackTime,
-    fileError,
-    selectedCategory,
-    selectedActor,
-    selectedTag,
-    allItems,
-    setCurrentShuffleItem,
-    setLastPlaybackTime,
-    setFileError,
-    setSelectedCategory,
-    setSelectedActor,
-    setSelectedTag,
-    setAllItems,
-    resetFilters,
-    resetFeed,
-  } = useClipsFeedStore();
+  const shuffleQueue = useClipsFeedStore((s) => s.shuffleQueue);
+  const currentShuffleItem = useClipsFeedStore((s) => s.currentShuffleItem);
+  const fileError = useClipsFeedStore((s) => s.fileError);
+  const selectedCategory = useClipsFeedStore((s) => s.selectedCategory);
+  const selectedActor = useClipsFeedStore((s) => s.selectedActor);
+  const selectedTag = useClipsFeedStore((s) => s.selectedTag);
+  const allItems = useClipsFeedStore((s) => s.allItems);
+  const setCurrentShuffleItem = useClipsFeedStore((s) => s.setCurrentShuffleItem);
+  const setLastPlaybackTime = useClipsFeedStore((s) => s.setLastPlaybackTime);
+  const setFileError = useClipsFeedStore((s) => s.setFileError);
+  const setSelectedCategory = useClipsFeedStore((s) => s.setSelectedCategory);
+  const setSelectedActor = useClipsFeedStore((s) => s.setSelectedActor);
+  const setSelectedTag = useClipsFeedStore((s) => s.setSelectedTag);
+  const setAllItems = useClipsFeedStore((s) => s.setAllItems);
+  const resetFilters = useClipsFeedStore((s) => s.resetFilters);
+  const resetFeed = useClipsFeedStore((s) => s.resetFeed);
 
   const [totalVideoCount, setTotalVideoCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(() => allItems.length === 0);
@@ -313,29 +310,21 @@ export const ClipsPage: React.FC = () => {
     shuffleQueue,
   ]);
 
-  // 同步当前播放片段到 Ref，避免普通播放滑动时重新触发队列同步 Effect
-  const currentShuffleItemRef = useRef(currentShuffleItem);
-  useEffect(() => {
-    currentShuffleItemRef.current = currentShuffleItem;
-  }, [currentShuffleItem]);
-
   // 当前筛选条件唯一组合键
   const currentFilterKey = `${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`;
 
-  // 记录上一次渲染时生效的筛选条件组合键，用于判断当前渲染帧是否处于筛选切换状态
-  const [prevFilterKey, setPrevFilterKey] = useState(currentFilterKey);
-  const filtersChanged = currentFilterKey !== prevFilterKey;
-
-  if (filtersChanged) {
-    setPrevFilterKey(currentFilterKey);
-  }
+  // 已同步到洗牌队列的筛选条件组合键及队列版本号（避免筛选切换首帧以旧队列挂载播放器容器）
+  const [syncedFilterKey, setSyncedFilterKey] = useState(currentFilterKey);
+  const [queueVersion, setQueueVersion] = useState(0);
+  const isFilterSynced = syncedFilterKey === currentFilterKey;
 
   // 记录上一次完成数据与播放项同步的筛选条件组合键（仅在 Effect 中读写）
   const syncedFilterKeyRef = useRef(currentFilterKey);
 
-  // 当筛选目标片段列表发生变动时，自适应同步洗牌队列与当前播放项
-  useEffect(() => {
+  // 当筛选目标片段列表发生变动时，自适应同步洗牌队列与当前播放项（paint 前完成同步避免旧队列闪烁）
+  useLayoutEffect(() => {
     if (allItems.length === 0) {
+      setSyncedFilterKey(currentFilterKey);
       return;
     }
 
@@ -343,11 +332,13 @@ export const ClipsPage: React.FC = () => {
       shuffleQueue.setItems([]);
       setCurrentShuffleItem(null);
       setLastPlaybackTime(null);
+      syncedFilterKeyRef.current = currentFilterKey;
+      setSyncedFilterKey(currentFilterKey);
       return;
     }
 
     setFileError(null);
-    const existingItem = currentShuffleItemRef.current;
+    const existingItem = useClipsFeedStore.getState().currentShuffleItem;
     const matchedItem = existingItem
       ? targetItems.find((it) => it.clip.id === existingItem.clip.id)
       : null;
@@ -363,6 +354,7 @@ export const ClipsPage: React.FC = () => {
       if (first) {
         setLastPlaybackTime(first.clip.startTime);
       }
+      setQueueVersion((v) => v + 1);
     } else {
       // 非筛选变更（如从详情页返回或数据增量刷新）：原地同步，保持原队列顺序与当前播放项及进度稳定
       if (matchedItem) {
@@ -375,8 +367,10 @@ export const ClipsPage: React.FC = () => {
           setCurrentShuffleItem(first);
           setLastPlaybackTime(first.clip.startTime);
         }
+        setQueueVersion((v) => v + 1);
       }
     }
+    setSyncedFilterKey(currentFilterKey);
   }, [
     allItems.length,
     currentFilterKey,
@@ -412,16 +406,35 @@ export const ClipsPage: React.FC = () => {
   );
 
   /**
-   * 播放器时间更新时实时记录到 Store（确保不低于当前片段起始时间）
+   * 播放器时间更新时实时记录到 Store（不订阅 lastPlaybackTime，避免触发页面重渲染）
    * @param time 当前播放时间戳（秒）
    */
   const handleCurrentTimeChange = useCallback(
     (time: number) => {
-      const curStartTime = currentShuffleItem?.clip.startTime ?? 0;
+      const curStartTime = useClipsFeedStore.getState().currentShuffleItem?.clip.startTime ?? 0;
       setLastPlaybackTime(Math.max(curStartTime, time));
     },
-    [currentShuffleItem, setLastPlaybackTime]
+    [setLastPlaybackTime]
   );
+
+  // 仅在目录、筛选条件切换或队列初始化时计算一次初始位置，避免播放或滚动过程中引起子组件重置
+  const hasReadyQueue = targetItems.length > 0 && shuffleQueue.totalCount > 0 && isFilterSynced;
+  const feedInitKey = `${activeDirectory?.name ?? ''}-${currentFilterKey}-${hasReadyQueue}-${queueVersion}`;
+  const initialFeedPosition = useMemo(() => {
+    if (!hasReadyQueue) {
+      return { index: 0, time: 0 };
+    }
+    const state = useClipsFeedStore.getState();
+    const item = state.currentShuffleItem;
+    return {
+      index: shuffleQueue.currentIndexValue,
+      time:
+        state.lastPlaybackTime !== null && item
+          ? Math.max(item.clip.startTime, state.lastPlaybackTime)
+          : (item?.clip.startTime ?? 0),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedInitKey]);
 
   // 刷新重看当前筛选条件下的片段列表（保持已有筛选条件不变，全量重新洗牌）
   const handleRefreshAndRewatch = useCallback(() => {
@@ -433,6 +446,7 @@ export const ClipsPage: React.FC = () => {
       setLastPlaybackTime(first.clip.startTime);
     }
     setFileError(null);
+    setQueueVersion((v) => v + 1);
   }, [shuffleQueue, targetItems, setCurrentShuffleItem, setLastPlaybackTime, setFileError]);
 
   /**
@@ -576,30 +590,24 @@ export const ClipsPage: React.FC = () => {
             description={fileError}
             onAction={handleSkipDeletedClip}
           />
-        ) : targetItems.length > 0 && shuffleQueue.totalCount > 0 ? (
+        ) : hasReadyQueue ? (
           <ClipFeedContainer
             key={`${activeDirectory.name}-${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`}
             shuffleQueue={shuffleQueue}
+            queueVersion={queueVersion}
             loadMediaSource={loadVideoSource}
-            initialIndex={filtersChanged ? 0 : shuffleQueue.currentIndexValue}
-            initialTime={
-              filtersChanged
-                ? (shuffleQueue.current()?.clip.startTime ?? 0)
-                : lastPlaybackTime !== null && currentShuffleItem
-                  ? Math.max(currentShuffleItem.clip.startTime, lastPlaybackTime)
-                  : currentShuffleItem
-                    ? currentShuffleItem.clip.startTime
-                    : 0
-            }
+            initialIndex={initialFeedPosition.index}
+            initialTime={initialFeedPosition.time}
             onCurrentTimeChange={handleCurrentTimeChange}
             onCurrentClipChange={handleCurrentClipChange}
             onRefresh={handleRefreshAndRewatch}
             onGoToVideoDetail={(item, time) => {
               usePlayerStore.getState().setEditingClip(item.clip);
+              const latestTime = useClipsFeedStore.getState().lastPlaybackTime;
               const targetTime =
                 typeof time === 'number'
                   ? Math.max(item.clip.startTime, time)
-                  : Math.max(item.clip.startTime, lastPlaybackTime ?? item.clip.startTime);
+                  : Math.max(item.clip.startTime, latestTime ?? item.clip.startTime);
               navigate(`/videos/${item.video.id}`, { state: { initialTime: targetTime } });
             }}
           />

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
@@ -79,11 +79,25 @@ export const VideoDetailPage: React.FC = () => {
 
   const [video, setVideo] = useState<Video | null>(() => preloadedVideo || null);
   const [videoFile, setVideoFile] = useState<File | null>(() => preloadedFile || null);
-  const [videoSrc, setVideoSrc] = useState<string | null>(() => preloadedSrc || null);
+  const [videoSrc, setVideoSrc] = useState<string | null>(() =>
+    preloadedFile ? null : preloadedSrc || null
+  );
   const [clips, setClips] = useState<Clip[]>([]);
-  const [currentVideoTime, setCurrentVideoTime] = useState(initialTime ?? 0);
+  const currentVideoTimeRef = useRef(initialTime ?? 0);
   const [isLoading, setIsLoading] = useState<boolean>(() => !preloadedVideo);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    currentVideoTimeRef.current = initialTime ?? 0;
+  }, [initialTime]);
+
+  // 更新当前视频时间引用（不触发页面重渲染）
+  const handleCurrentTimeChange = useCallback((time: number) => {
+    currentVideoTimeRef.current = time;
+  }, []);
+
+  // 获取最新视频播放时间（供打点表单按需读取）
+  const getCurrentVideoTime = useCallback(() => currentVideoTimeRef.current, []);
 
   // 加载视频元数据与文件（若已存在预加载数据，则后台静默补全片段，不展示全局 Loading）
   const loadVideoData = useCallback(async () => {
@@ -109,8 +123,12 @@ export const VideoDetailPage: React.FC = () => {
       if (!preloadedSrc && !preloadedFile && activeDirectory && hasDirectoryPermission) {
         try {
           const mediaSource = await getVideoMediaSource(activeDirectory, v.folderName, v.fileName);
+          // Web 端若获取到 File 对象，释放适配器生成的临时 Blob URL 并由 VideoPlayer 统一接管生命周期
+          if (mediaSource.file && mediaSource.src?.startsWith('blob:')) {
+            URL.revokeObjectURL(mediaSource.src);
+          }
           setVideoFile(mediaSource.file || null);
-          setVideoSrc(mediaSource.src || null);
+          setVideoSrc(mediaSource.file ? null : mediaSource.src || null);
         } catch (fileErr) {
           console.error('Failed to load video media source from disk:', fileErr);
           setError(t('videoDetail.videoReadError'));
@@ -288,7 +306,7 @@ export const VideoDetailPage: React.FC = () => {
             src={videoSrc}
             initialTime={initialTime}
             showScissorsButton={true}
-            onCurrentTimeChange={setCurrentVideoTime}
+            onCurrentTimeChange={handleCurrentTimeChange}
             hasPrevious={false}
             hasNext={false}
             fitMode={detailFitMode}
@@ -326,7 +344,7 @@ export const VideoDetailPage: React.FC = () => {
             <div className="h-full w-full @3xl:w-88">
               <ClipPanel
                 videoDuration={video.duration}
-                currentVideoTime={currentVideoTime}
+                getCurrentVideoTime={getCurrentVideoTime}
                 clips={clips}
                 onSaveClip={handleSaveClip}
                 onDeleteClip={handleDeleteClip}
