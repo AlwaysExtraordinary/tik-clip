@@ -44,24 +44,26 @@ export const ClipProgress: React.FC<ClipProgressProps> = ({ currentTime, startTi
 
   return (
     <div
-      className="absolute bottom-6 right-6 z-20 flex items-center gap-2 bg-surface/60 
-      backdrop-blur-md px-4 py-2 rounded-2xl border border-border/40 shadow-card animate-in 
-      fade-in duration-300 pointer-events-none"
+      className={cn(
+        'pointer-events-none absolute right-6 bottom-6 z-20 flex items-center gap-2.5 rounded-full px-3.5 py-1.5',
+        'bg-surface/75 border-border/50 ring-foreground/[0.06] shadow-card border ring-1 ring-inset backdrop-blur-md',
+        'animate-in fade-in duration-250'
+      )}
     >
       {/* 迷你进度条轨道 */}
       <div
         className={cn(
-          'h-1.5 bg-foreground/20 rounded-full overflow-hidden transition-[width] duration-200',
+          'bg-foreground/15 h-1 overflow-hidden rounded-full transition-[width] duration-200',
           trackWidth
         )}
       >
-        <div className="h-full bg-foreground rounded-full" style={{ width: `${percentage}%` }} />
+        <div className="bg-foreground/90 h-full rounded-full" style={{ width: `${percentage}%` }} />
       </div>
 
       {/* 剩余时间文本 */}
       <span
         className={cn(
-          'text-xs font-medium text-foreground whitespace-nowrap text-right tabular-nums',
+          'text-foreground/85 text-right text-[11px] font-medium whitespace-nowrap tabular-nums',
           textWidth
         )}
       >

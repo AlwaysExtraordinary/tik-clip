@@ -105,7 +105,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [controlsVisible, setControlsVisible] = useState(false);
   // 控制栏及浮层是否挂载于 DOM 中（在淡出过渡动画完全播放完毕后再卸载）
   const [isControlsMounted, setIsControlsMounted] = useState(false);
+  // 控制栏实际视觉显隐状态（晚于 DOM 挂载一帧激活，确保无外层 opacity 阻断 backdrop-blur 渐显）
+  const [isControlsShown, setIsControlsShown] = useState(false);
   const unmountControlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showControlsRafRef = useRef<number | null>(null);
   const [isFastForwarding, setIsFastForwarding] = useState(false);
   const wasPausedBeforeFastForwardRef = useRef(false);
 
@@ -374,33 +377,61 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setControlsVisible(false);
   }, [clearHideTimer]);
 
-  // 监听 controlsVisible 状态变更：在淡出过渡动画（300ms）播放完毕后彻底卸载子组件
+  // 监听 controlsVisible 状态变更：
+  // 1) 唤出时先挂载 DOM 并在下一帧开启视觉显隐，确保 backdrop-blur 元素自身平滑完成 opacity 0 -> 1 过渡
+  // 2) 隐藏时立即关闭视觉显隐，待 280ms 淡出完成后再卸载子组件
   useEffect(() => {
+    if (showControlsRafRef.current !== null) {
+      cancelAnimationFrame(showControlsRafRef.current);
+      showControlsRafRef.current = null;
+    }
+
     if (controlsVisible) {
       if (unmountControlsTimerRef.current) {
         clearTimeout(unmountControlsTimerRef.current);
         unmountControlsTimerRef.current = null;
       }
-      setIsControlsMounted(true);
+      if (!isControlsMounted) {
+        setIsControlsMounted(true);
+        return;
+      }
+      // 双帧调度确保浏览器已提交初始 opacity:0 样式帧后再触发平滑渐显
+      showControlsRafRef.current = requestAnimationFrame(() => {
+        showControlsRafRef.current = requestAnimationFrame(() => {
+          setIsControlsShown(true);
+          showControlsRafRef.current = null;
+        });
+      });
     } else {
-      unmountControlsTimerRef.current = setTimeout(() => {
-        setIsControlsMounted(false);
-        unmountControlsTimerRef.current = null;
-      }, 300);
+      setIsControlsShown(false);
+      if (isControlsMounted) {
+        unmountControlsTimerRef.current = setTimeout(() => {
+          setIsControlsMounted(false);
+          unmountControlsTimerRef.current = null;
+        }, 280);
+      }
     }
 
     return () => {
+      if (showControlsRafRef.current !== null) {
+        cancelAnimationFrame(showControlsRafRef.current);
+        showControlsRafRef.current = null;
+      }
       if (unmountControlsTimerRef.current) {
         clearTimeout(unmountControlsTimerRef.current);
         unmountControlsTimerRef.current = null;
       }
     };
-  }, [controlsVisible]);
+  }, [controlsVisible, isControlsMounted]);
 
-  // 组件卸载时清理定时器
+  // 组件卸载时清理定时器与动画帧
   useEffect(() => {
     return () => {
       clearHideTimer();
+      if (showControlsRafRef.current !== null) {
+        cancelAnimationFrame(showControlsRafRef.current);
+        showControlsRafRef.current = null;
+      }
       if (unmountControlsTimerRef.current) {
         clearTimeout(unmountControlsTimerRef.current);
         unmountControlsTimerRef.current = null;
@@ -985,44 +1016,39 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         )}
       </div>
 
-      {/* 右上角操作按钮列表 */}
-      {topRightButtons.length > 0 && (
+      {/* 右上角操作按钮列表：外层不加 opacity，避免父级 Backdrop Root 导致按钮磨砂背景渐显闪变 */}
+      {topRightButtons.length > 0 && isControlsMounted && (
         <div
-          className={cn(
-            'absolute top-5 right-5 z-20 flex items-center gap-2 transition-opacity duration-300',
-            controlsVisible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
-          )}
+          className="pointer-events-none absolute top-5 right-5 z-20 flex items-center gap-2"
           onClick={(e) => e.stopPropagation()}
           onMouseEnter={handleControlsMouseEnter}
           onMouseLeave={handleControlsMouseLeave}
         >
-          {isControlsMounted &&
-            topRightButtons.map((btn) => (
-              <button
-                key={btn.key}
-                data-key={btn.key}
-                onClick={handleTopRightButtonClick}
-                aria-label={btn.label}
-                title={btn.label}
-                className={cn(
-                  'shadow-card flex size-8 items-center justify-center rounded-full border backdrop-blur-md transition-all duration-200 @xl:size-9 @3xl:size-10',
-                  'bg-surface/80 text-foreground border-border hover:bg-surface-hover cursor-pointer'
-                )}
-              >
-                <Icon icon={btn.icon} className="size-4 @xl:size-4.5 @3xl:size-5" />
-              </button>
-            ))}
+          {topRightButtons.map((btn) => (
+            <button
+              key={btn.key}
+              data-key={btn.key}
+              onClick={handleTopRightButtonClick}
+              aria-label={btn.label}
+              title={btn.label}
+              className={cn(
+                'shadow-card inline-flex size-8 items-center justify-center rounded-full border backdrop-blur-md @xl:size-9 @3xl:size-10',
+                'bg-surface/82 text-foreground/85 border-border/55 ring-foreground/[0.06] hover:bg-surface-hover hover:text-foreground ring-1 ring-inset',
+                'transition-[opacity,translate,background-color,color] duration-250 ease-out motion-reduce:transition-[opacity,background-color,color]',
+                isControlsShown
+                  ? 'pointer-events-auto translate-y-0 cursor-pointer opacity-100'
+                  : 'pointer-events-none -translate-y-1.5 opacity-0'
+              )}
+            >
+              <Icon icon={btn.icon} className="size-4 @xl:size-4.5 @3xl:size-5" />
+            </button>
+          ))}
         </div>
       )}
 
-      {/* 底部悬浮控制栏 */}
+      {/* 底部悬浮控制栏：外层仅负责定位，不设置 opacity 以免破坏内部磨砂玻璃的平滑渐显 */}
       <div
-        className={cn(
-          'absolute inset-x-0 bottom-0 z-20 p-3 transition-all duration-300 @xl:p-4',
-          controlsVisible
-            ? 'pointer-events-auto translate-y-0 opacity-100'
-            : 'pointer-events-none translate-y-3 opacity-0'
-        )}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 @xl:p-4"
         onMouseEnter={handleControlsMouseEnter}
         onMouseLeave={handleControlsMouseLeave}
       >
@@ -1052,6 +1078,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onToggleMute={toggleMute}
             videoUrl={showThumbnailPreview ? videoUrl : null}
             videoCacheKey={videoCacheKey}
+            isVisible={isControlsShown}
           />
         )}
       </div>

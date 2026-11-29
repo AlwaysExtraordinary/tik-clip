@@ -166,49 +166,64 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
       onMouseLeave={handleMouseLeave}
       className={cn('relative flex items-center justify-center', className)}
     >
-      {/* 垂直悬浮音量调节面板 */}
+      {/* 垂直悬浮音量调节面板：外层仅作位移与隐形桥接热区（不设 opacity），磨砂渐显直接作用在面板本体 */}
       <div
         className={cn(
-          'absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-30',
-          'flex flex-col items-center pt-2.5 pb-3 w-9 rounded-full',
-          'bg-surface/95 backdrop-blur-md border border-border/50 shadow-floating select-none',
-          'transition-all duration-200 origin-bottom',
+          'absolute bottom-full left-1/2 z-30 -translate-x-1/2 pb-3 select-none',
+          'transition-[translate] duration-180 ease-out motion-reduce:transition-none',
           isOpen || isDragging
-            ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 scale-95 translate-y-2 pointer-events-none'
+            ? 'pointer-events-auto translate-y-0'
+            : 'pointer-events-none translate-y-1.5'
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 音量百分比文本 */}
-        <span className="text-[11px] font-semibold text-foreground/80 mb-2 select-none tracking-tight">
-          {displayPercent}
-        </span>
-
-        {/* 垂直滑块轨道 (精确匹配滑轨物理范围，圆点中心绝对约束在 0% ~ 100%) */}
         <div
-          ref={trackRef}
-          onMouseDown={handleMouseDown}
-          className="relative w-6 h-28 flex items-center justify-center cursor-pointer group/track"
+          className={cn(
+            'flex w-10 flex-col items-center rounded-full pt-2.5 pb-3',
+            'bg-surface/90 border-border/55 ring-foreground/6 shadow-floating border ring-1 ring-inset backdrop-blur-md',
+            'transition-opacity duration-180 ease-out',
+            isOpen || isDragging ? 'opacity-100' : 'opacity-0'
+          )}
         >
-          {/* 背景轨道 */}
-          <div className="w-1.5 h-full rounded-full bg-foreground/20 relative overflow-hidden group-hover/track:w-2 transition-[width] ease-in-out duration-100">
-            {/* 已填充音量柱 (无过渡延迟，绝对与圆点同步) */}
+          {/* 音量百分比文本 */}
+          <span className="text-foreground/75 mb-2 text-[11px] font-medium tracking-tight tabular-nums select-none">
+            {displayPercent}
+          </span>
+
+          {/* 垂直滑块轨道 (精确匹配滑轨物理范围，圆点中心绝对约束在 0% ~ 100%) */}
+          <div
+            ref={trackRef}
+            onMouseDown={handleMouseDown}
+            className="group/track relative flex h-28 w-6 cursor-pointer items-center justify-center"
+          >
+            {/* 背景轨道 */}
             <div
-              className="absolute bottom-0 inset-x-0 bg-foreground rounded-full"
-              style={{ height: `${activeVol * 100}%` }}
+              className={cn(
+                'bg-foreground/15 relative h-full overflow-hidden rounded-full transition-[width] duration-100 ease-out motion-reduce:transition-none',
+                isDragging ? 'w-1.5' : 'w-1 group-hover/track:w-1.5'
+              )}
+            >
+              {/* 已填充音量柱 (无过渡延迟，绝对与圆点同步) */}
+              <div
+                className="bg-foreground/90 group-hover/track:bg-foreground absolute inset-x-0 bottom-0 rounded-full transition-colors duration-150"
+                style={{ height: `${activeVol * 100}%` }}
+              />
+            </div>
+
+            {/* 滑块圆点 (中心严格位于 activeVol * 100% 处，从底到顶不出界) */}
+            <div
+              className={cn(
+                'bg-foreground pointer-events-none absolute size-3.5 translate-y-1/2 rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.28)]',
+                'transition-[scale,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+                isDragging
+                  ? 'ring-foreground/22 scale-115 ring-4'
+                  : 'ring-surface/85 ring-2 group-hover/track:scale-105'
+              )}
+              style={{
+                bottom: `${activeVol * 100}%`,
+              }}
             />
           </div>
-
-          {/* 滑块圆点 (中心严格位于 activeVol * 100% 处，从底到顶不出界) */}
-          <div
-            className={cn(
-              'absolute w-3.5 h-3.5 bg-foreground rounded-full shadow-subtle pointer-events-none translate-y-1/2 transition-transform duration-100',
-              isDragging ? 'scale-125' : 'group-hover/track:scale-110'
-            )}
-            style={{
-              bottom: `${activeVol * 100}%`,
-            }}
-          />
         </div>
       </div>
 
