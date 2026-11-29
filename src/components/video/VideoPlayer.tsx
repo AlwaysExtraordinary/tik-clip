@@ -70,14 +70,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const [videoUrl, setVideoUrl] = useState<string | null>(() => {
-    if (src) return src;
-    if (file) return URL.createObjectURL(file);
-    return null;
-  });
-  const activeUrlRef = useRef<string | null>(videoUrl);
-  const isCreatedBlobUrlRef = useRef<boolean>(!src && Boolean(file));
-  const isFirstMountRef = useRef(true);
+  const [videoUrl, setVideoUrl] = useState<string | null>(() => src ?? null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   // 播放时阻止系统休眠 / 屏幕常亮（预加载时不阻止休眠）
@@ -109,6 +102,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     volume,
     isMuted,
     setVolume,
+    setIsMuted,
     toggleMute,
   } = usePlayerStore();
 
@@ -130,6 +124,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // 填充模式下的画面平移偏移量（像素）
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const panOffsetRef = useRef(panOffset);
 
   // 是否按下了 Ctrl 键
   const [isCtrlPressed, setIsCtrlPressed] = useState(false);
@@ -139,19 +134,31 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const hasDraggedRef = useRef(false);
   const dragStartRef = useRef({ mouseX: 0, mouseY: 0, panX: 0, panY: 0 });
   const rafIdRef = useRef<number | null>(null);
+  const panDragCleanupRef = useRef<(() => void) | null>(null);
+  const clipEndedNotifiedRef = useRef(false);
 
-  // 切换视频或更新视频源时重置平移偏移量
+  useEffect(() => {
+    panOffsetRef.current = panOffset;
+  }, [panOffset]);
+
+  // 切换视频或更新视频源时重置平移偏移量与结束标记
   useEffect(() => {
     setPanOffset({ x: 0, y: 0 });
-  }, [videoUrl]);
+    clipEndedNotifiedRef.current = false;
+  }, [videoUrl, startTime, endTime]);
 
   // 切换视频显示模式时恢复默认填充显示
   useEffect(() => {
     setPanOffset({ x: 0, y: 0 });
   }, [activeFitMode]);
 
-  // 监听 Ctrl 键的按下、松开与窗口失焦
+  // 仅在活跃的覆盖填充模式下监听 Ctrl 键状态
   useEffect(() => {
+    if (activeFitMode !== 'cover' || isPreloading || isExiting) {
+      setIsCtrlPressed(false);
+      return;
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Control' || e.ctrlKey) {
         setIsCtrlPressed(true);
@@ -178,7 +185,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, []);
+  }, [activeFitMode, isPreloading, isExiting]);
 
   /**
    * 计算填充模式下画面允许的最大平移偏移量
@@ -233,63 +240,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return () => resizeObserver.disconnect();
   }, [activeFitMode, calculateMaxOffsets]);
 
-  // 组件卸载时清理动画帧
+  // 组件卸载时清理动画帧与拖拽监听
   useEffect(() => {
     return () => {
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
       }
+      panDragCleanupRef.current?.();
+      panDragCleanupRef.current = null;
     };
   }, []);
 
   const isClipMode = startTime !== undefined && endTime !== undefined;
   const clipDuration = isClipMode ? Math.max(0.1, (endTime || 0) - (startTime || 0)) : undefined;
 
-  // 管理视频 URL 生命周期
+  // 管理视频 URL 生命周期（对传入的 file 创建并自动回收 Object URL）
   useEffect(() => {
-    if (isFirstMountRef.current) {
-      isFirstMountRef.current = false;
-      const initialUrl = activeUrlRef.current;
-      const isBlob = isCreatedBlobUrlRef.current;
-      return () => {
-        if (initialUrl && isBlob) {
-          URL.revokeObjectURL(initialUrl);
-        }
-      };
-    }
-
     if (src) {
-      if (activeUrlRef.current && isCreatedBlobUrlRef.current) {
-        URL.revokeObjectURL(activeUrlRef.current);
-      }
-      activeUrlRef.current = src;
-      isCreatedBlobUrlRef.current = false;
       setVideoUrl(src);
       return;
     }
 
     if (file) {
-      if (activeUrlRef.current && isCreatedBlobUrlRef.current) {
-        URL.revokeObjectURL(activeUrlRef.current);
-      }
-      const url = URL.createObjectURL(file);
-      activeUrlRef.current = url;
-      isCreatedBlobUrlRef.current = true;
-      setVideoUrl(url);
+      const objectUrl = URL.createObjectURL(file);
+      setVideoUrl(objectUrl);
 
       return () => {
-        URL.revokeObjectURL(url);
-        activeUrlRef.current = null;
-        isCreatedBlobUrlRef.current = false;
+        URL.revokeObjectURL(objectUrl);
       };
     }
 
-    if (activeUrlRef.current && isCreatedBlobUrlRef.current) {
-      URL.revokeObjectURL(activeUrlRef.current);
-    }
     setVideoUrl(null);
-    activeUrlRef.current = null;
-    isCreatedBlobUrlRef.current = false;
   }, [src, file]);
 
   // 处理来自外部状态的跳转请求（例如编辑片段或点击时间标签）
@@ -401,12 +382,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
   }, [clearHideTimer]);
 
+  // 尝试触发播放，若浏览器拦截有声自动播放则降级静音并同步 Store 状态
+  const attemptPlay = useCallback(
+    (video: HTMLVideoElement) => {
+      const playPromise = video.play();
+      if (playPromise !== undefined) {
+        playPromise.catch((err) => {
+          if (err && (err.name === 'NotAllowedError' || err.name === 'NotSupportedError')) {
+            video.muted = true;
+            setIsMuted(true);
+            video.play().catch(() => {});
+          }
+        });
+      }
+    },
+    [setIsMuted]
+  );
+
   // 播放控制处理函数
   const handleTogglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
 
     if (video.paused) {
+      clipEndedNotifiedRef.current = false;
       // 若处于起始时间之前，先校准到起始时间
       if (isClipMode && startTime !== undefined && video.currentTime < startTime) {
         video.currentTime = startTime;
@@ -414,11 +413,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // 若已到达片段末尾，播放前先跳回片段开头
         video.currentTime = startTime || 0;
       }
-      video.play().catch(console.error);
+      attemptPlay(video);
     } else {
       video.pause();
     }
-  }, [isClipMode, startTime, endTime]);
+  }, [isClipMode, startTime, endTime, attemptPlay]);
 
   /**
    * 填充模式下按住 Ctrl 拖动画面
@@ -432,13 +431,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
 
       e.preventDefault();
+      panDragCleanupRef.current?.();
       isDraggingRef.current = true;
       hasDraggedRef.current = false;
       dragStartRef.current = {
         mouseX: e.clientX,
         mouseY: e.clientY,
-        panX: panOffset.x,
-        panY: panOffset.y,
+        panX: panOffsetRef.current.x,
+        panY: panOffsetRef.current.y,
       };
 
       const onWindowMouseMove = (moveEvent: MouseEvent) => {
@@ -468,16 +468,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         });
       };
 
-      const onWindowMouseUp = () => {
+      const cleanup = () => {
         isDraggingRef.current = false;
         window.removeEventListener('mousemove', onWindowMouseMove);
         window.removeEventListener('mouseup', onWindowMouseUp);
+        window.removeEventListener('blur', onWindowMouseUp);
+        panDragCleanupRef.current = null;
       };
 
+      const onWindowMouseUp = () => {
+        cleanup();
+      };
+
+      panDragCleanupRef.current = cleanup;
       window.addEventListener('mousemove', onWindowMouseMove);
       window.addEventListener('mouseup', onWindowMouseUp);
+      window.addEventListener('blur', onWindowMouseUp);
     },
-    [activeFitMode, calculateMaxOffsets, panOffset]
+    [activeFitMode, calculateMaxOffsets]
   );
 
   // 点击视频区域切换播放状态并唤出控制栏（1秒无操作自动隐藏）
@@ -507,6 +515,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const maxTime = isClipMode && endTime !== undefined ? endTime : duration || 999999;
       const clamped = Math.max(minTime, Math.min(target, maxTime));
 
+      if (clamped < maxTime - 0.05) {
+        clipEndedNotifiedRef.current = false;
+      }
       if (Math.abs(video.currentTime - clamped) > 0.05) {
         video.currentTime = clamped;
       }
@@ -544,7 +555,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (isClipMode && endTime !== undefined) {
           video.pause();
           setIsPlaying(false);
-          onClipEnded?.();
+          if (!clipEndedNotifiedRef.current) {
+            clipEndedNotifiedRef.current = true;
+            onClipEnded?.();
+          }
         }
         return;
       }
@@ -559,16 +573,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const video = videoRef.current;
     if (!video) return;
 
+    clipEndedNotifiedRef.current = false;
     wasPausedBeforeFastForwardRef.current = video.paused;
     video.playbackRate = 3;
     if (video.paused) {
       if (isClipMode && endTime !== undefined && video.currentTime >= endTime - 0.05) {
         video.currentTime = startTime || 0;
       }
-      video.play().catch(console.error);
+      attemptPlay(video);
     }
     setIsFastForwarding(true);
-  }, [isClipMode, startTime, endTime]);
+  }, [isClipMode, startTime, endTime, attemptPlay]);
 
   const handleFastForwardEnd = useCallback(() => {
     const video = videoRef.current;
@@ -630,20 +645,39 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setIsFastForwarding(false);
       video.playbackRate = 1;
     } else if (prevPreloadingRef.current && !isPreloading) {
-      // 从预载切为主播放时启动播放
-      if (
-        isClipMode &&
-        startTime !== undefined &&
-        (video.currentTime < startTime || (endTime !== undefined && video.currentTime >= endTime))
-      ) {
-        const target =
-          initialTime !== undefined && initialTime >= startTime ? initialTime : startTime;
-        video.currentTime = target;
+      // 从预载切为主播放时启动播放（若元数据已就绪则立刻校准时间并播放，否则等待 loadedmetadata）
+      if (video.readyState >= 1) {
+        clipEndedNotifiedRef.current = false;
+        if (
+          isClipMode &&
+          startTime !== undefined &&
+          (video.currentTime < startTime - 0.05 ||
+            (endTime !== undefined && video.currentTime >= endTime))
+        ) {
+          const target =
+            initialTime !== undefined &&
+            initialTime >= startTime &&
+            (endTime === undefined || initialTime < endTime)
+              ? initialTime
+              : startTime;
+          video.currentTime = target;
+          setCurrentTime(target);
+        }
+        onCurrentTimeChange?.(video.currentTime);
+        attemptPlay(video);
       }
-      video.play().catch(() => {});
     }
     prevPreloadingRef.current = isPreloading;
-  }, [isPreloading, isExiting, isClipMode, startTime, endTime, initialTime]);
+  }, [
+    isPreloading,
+    isExiting,
+    isClipMode,
+    startTime,
+    endTime,
+    initialTime,
+    attemptPlay,
+    onCurrentTimeChange,
+  ]);
 
   useEffect(() => {
     if (isExiting && videoRef.current) {
@@ -652,6 +686,67 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setIsFastForwarding(false);
     }
   }, [isExiting]);
+
+  /**
+   * 校验当前播放时间是否触发片段起止边界
+   * @param video 视频元素
+   * @param time 当前时间
+   * @returns 是否已触发边界拦截
+   */
+  const enforceClipBoundaries = useCallback(
+    (video: HTMLVideoElement, time: number): boolean => {
+      if (!isClipMode) return false;
+
+      // 低于起始时间（带 50ms 浮点容差）时自动归位到起点并暂停
+      if (startTime !== undefined && video.duration > 0 && time < startTime - 0.05) {
+        video.currentTime = startTime;
+        video.pause();
+        setIsPlaying(false);
+        setCurrentTime(startTime);
+        onCurrentTimeChange?.(startTime);
+        return true;
+      }
+
+      // 到达结束时间时精准停在 endTime 并通知结束回调
+      if (endTime !== undefined && time >= endTime) {
+        video.pause();
+        if (Math.abs(video.currentTime - endTime) > 0.02) {
+          video.currentTime = endTime;
+        }
+        setIsPlaying(false);
+        setCurrentTime(endTime);
+        onCurrentTimeChange?.(endTime);
+        if (!clipEndedNotifiedRef.current) {
+          clipEndedNotifiedRef.current = true;
+          onClipEnded?.();
+        }
+        return true;
+      }
+
+      return false;
+    },
+    [isClipMode, startTime, endTime, onCurrentTimeChange, onClipEnded]
+  );
+
+  // 播放期间通过 rAF 高频同步进度条与片段精确边界（解决原生 timeupdate 250ms 延迟与 3x 快进越界问题）
+  useEffect(() => {
+    if (!isPlaying || isPreloading || isExiting) return;
+
+    let frameId = 0;
+    const tick = () => {
+      const video = videoRef.current;
+      if (!video || video.paused) return;
+
+      const time = video.currentTime;
+      if (!enforceClipBoundaries(video, time)) {
+        setCurrentTime(time);
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [isPlaying, isPreloading, isExiting, enforceClipBoundaries]);
 
   // Video 原生事件处理
   const handleLoadedMetadata = () => {
@@ -663,6 +758,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     video.volume = volume;
     video.muted = isMuted;
     video.playbackRate = isFastForwarding ? 3 : 1;
+    clipEndedNotifiedRef.current = false;
 
     // WebKit / Safari 下处理多音轨及确保音频轨道激活
     const mediaWithTracks = video as HTMLVideoElement & {
@@ -706,52 +802,48 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     // 非预加载状态下自动播放，预加载状态下确保暂停在起始位置
     if (!isPreloading && !isExiting) {
-      const playPromise = video.play();
-      if (playPromise !== undefined) {
-        playPromise.catch((err) => {
-          // 浏览器/系统可能因没有用户手势阻拦带声播放，降级为静音播放以确保画面正常呈现
-          if (err && (err.name === 'NotAllowedError' || err.name === 'NotSupportedError')) {
-            video.muted = true;
-            video.play().catch(() => {});
-          }
-        });
-      }
+      attemptPlay(video);
     } else {
       video.pause();
     }
   };
 
-  // 视频播放进度更新
+  // 视频播放进度更新（兜底后台标签页 rAF 暂停时的边界检查及向父层汇报进度）
   const handleTimeUpdate = () => {
     if (isPreloading) return;
     const video = videoRef.current;
     if (!video) return;
 
     const time = video.currentTime;
-    setCurrentTime(time);
-    onCurrentTimeChange?.(time);
-
-    // 片段边界控制与限制：低于起始时间时自动归位到起点并暂停
-    if (isClipMode && startTime !== undefined && duration > 0 && time < startTime) {
-      video.currentTime = startTime;
-      video.pause();
-      setIsPlaying(false);
-      setCurrentTime(startTime);
-      onCurrentTimeChange?.(startTime);
+    if (enforceClipBoundaries(video, time)) {
       return;
     }
+    setCurrentTime(time);
+    onCurrentTimeChange?.(time);
+  };
 
-    // 片段边界控制与限制：到达结束时间时暂停
-    if (isClipMode && endTime !== undefined && time >= endTime) {
-      video.pause();
-      setIsPlaying(false);
+  // 视频自然播放结束兜底
+  const handleVideoEnded = () => {
+    setIsPlaying(false);
+    const video = videoRef.current;
+    if (!video) return;
+
+    const finalTime =
+      isClipMode && endTime !== undefined
+        ? Math.min(endTime, video.duration || endTime)
+        : video.currentTime;
+    setCurrentTime(finalTime);
+    onCurrentTimeChange?.(finalTime);
+    if (isClipMode && !clipEndedNotifiedRef.current) {
+      clipEndedNotifiedRef.current = true;
       onClipEnded?.();
     }
   };
 
-  /** 右上角操作按钮列表（通过 map 渲染） */
+  /** 右上角操作按钮配置列表 */
   const topRightButtons = useMemo(() => {
-    const buttons: { key: string; icon: string; label: string; onClick: () => void }[] = [];
+    const buttons: { key: 'reveal' | 'go-to-detail' | 'scissors'; icon: string; label: string }[] =
+      [];
 
     // 在文件管理器中打开（仅 Tauri 环境）
     if (onRevealInExplorer) {
@@ -759,7 +851,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         key: 'reveal',
         icon: 'lucide:folder-symlink',
         label: t('videos.revealInExplorer'),
-        onClick: onRevealInExplorer,
       });
     }
 
@@ -769,7 +860,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         key: 'go-to-detail',
         icon: 'lucide:arrow-down-to-dot',
         label: t('player.goToVideoDetail'),
-        onClick: () => onGoToVideoDetail(currentTime),
       });
     }
 
@@ -779,12 +869,29 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         key: 'scissors',
         icon: 'lucide:scissors',
         label: t('player.addOrEditClips'),
-        onClick: toggleClipPanel,
       });
     }
 
     return buttons;
-  }, [onRevealInExplorer, onGoToVideoDetail, showScissorsButton, toggleClipPanel, t, currentTime]);
+  }, [onRevealInExplorer, onGoToVideoDetail, showScissorsButton, t]);
+
+  /**
+   * 处理右上角操作按钮点击事件
+   * @param e 按钮点击事件
+   */
+  const handleTopRightButtonClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      const key = e.currentTarget.dataset.key;
+      if (key === 'reveal') {
+        onRevealInExplorer?.();
+      } else if (key === 'go-to-detail') {
+        onGoToVideoDetail?.(videoRef.current?.currentTime);
+      } else if (key === 'scissors') {
+        toggleClipPanel();
+      }
+    },
+    [onRevealInExplorer, onGoToVideoDetail, toggleClipPanel]
+  );
 
   return (
     <div
@@ -813,6 +920,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             preload="auto"
             onLoadedMetadata={handleLoadedMetadata}
             onTimeUpdate={handleTimeUpdate}
+            onEnded={handleVideoEnded}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
             onError={(e) => {
@@ -855,7 +963,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             topRightButtons.map((btn) => (
               <button
                 key={btn.key}
-                onClick={btn.onClick}
+                data-key={btn.key}
+                onClick={handleTopRightButtonClick}
                 aria-label={btn.label}
                 title={btn.label}
                 className={cn(

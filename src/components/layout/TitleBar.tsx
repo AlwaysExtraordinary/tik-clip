@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Icon } from '@iconify/react';
+import { useTranslation } from 'react-i18next';
 import { isTauri } from '@/services/fileSystem/index';
+import { useSidebarStore } from '@/stores/sidebarStore';
 import { throttle } from '@/utils/common';
 
 /**
@@ -9,6 +11,8 @@ import { throttle } from '@/utils/common';
  * 兼容 macOS 原生红绿灯与 Windows 自定义窗口控制按钮，保证窗口背景色统一沉浸
  */
 export const TitleBar: React.FC = () => {
+  const { t } = useTranslation();
+  const { isOpen, toggleSidebar } = useSidebarStore();
   const [isMac, setIsMac] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -88,6 +92,12 @@ export const TitleBar: React.FC = () => {
     }
   };
 
+  // 切换侧边栏展开与收起
+  const handleToggleSidebar = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    toggleSidebar();
+  };
+
   // 最小化窗口
   const handleMinimize = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -114,13 +124,19 @@ export const TitleBar: React.FC = () => {
     }
   };
 
+  const sidebarToggleLabel = isOpen ? t('nav.collapseSidebar') : t('nav.expandSidebar');
+
   return (
     <header
       data-react-aria-top-layer="true"
       onMouseDown={handleMouseDown}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => handleToggleMaximize(e)}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('button') === null) {
+          handleToggleMaximize(e);
+        }
+      }}
       className="h-8 w-full select-none flex items-center justify-between bg-background text-foreground shrink-0 z-999 relative border-b border-border/20 cursor-default"
     >
       {/* 中间主要拖拽与标题栏区域 */}
@@ -128,42 +144,68 @@ export const TitleBar: React.FC = () => {
         {/* macOS 预留左侧红绿灯区域 */}
         {isMac ? <div className="w-20 h-full shrink-0 absolute left-0" /> : null}
 
-        {/* <span className="font-semibold text-xs tracking-wide">TikClip</span>  */}
-
-        {/* Windows 窗口控制按钮组 */}
-        {!isMac && (
-          <div
-            onMouseDown={(e) => e.stopPropagation()}
-            className="flex items-center h-full shrink-0 z-10 absolute right-0"
+        {/* 右侧控制按钮组（侧边栏开关 + Windows 窗口控制按钮） */}
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="flex items-center h-full shrink-0 z-10 absolute right-0"
+        >
+          <button
+            type="button"
+            onClick={handleToggleSidebar}
+            aria-label={t('nav.toggleSidebar')}
+            aria-expanded={isOpen}
+            aria-controls="app-sidebar"
+            title={sidebarToggleLabel}
+            className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
           >
-            <button
-              onClick={handleMinimize}
-              aria-label="Minimize"
-              title="Minimize"
-              className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
-            >
-              <Icon icon="lucide:minus" className="size-3.5" />
-            </button>
+            <Icon
+              icon={isOpen ? 'lucide:panel-left-close' : 'lucide:panel-left-open'}
+              className="size-3.5"
+              aria-hidden="true"
+            />
+          </button>
 
-            <button
-              onClick={handleToggleMaximize}
-              aria-label={isMaximized ? 'Restore' : 'Maximize'}
-              title={isMaximized ? 'Restore' : 'Maximize'}
-              className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
-            >
-              <Icon icon={isMaximized ? 'lucide:copy' : 'lucide:square'} className="size-3.5" />
-            </button>
+          {!isMac && (
+            <>
+              <div className="w-px h-3.5 bg-border/60 shrink-0" aria-hidden="true" />
 
-            <button
-              onClick={handleClose}
-              aria-label="Close"
-              title="Close"
-              className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-white hover:bg-danger active:bg-danger-hover transition-colors cursor-pointer"
-            >
-              <Icon icon="lucide:x" className="size-3.5" />
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={handleMinimize}
+                aria-label="Minimize"
+                title="Minimize"
+                className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
+              >
+                <Icon icon="lucide:minus" className="size-3.5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleMaximize}
+                aria-label={isMaximized ? 'Restore' : 'Maximize'}
+                title={isMaximized ? 'Restore' : 'Maximize'}
+                className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
+              >
+                <Icon
+                  icon={isMaximized ? 'lucide:copy' : 'lucide:square'}
+                  className="size-3.5"
+                  aria-hidden="true"
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close"
+                title="Close"
+                className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-white hover:bg-danger active:bg-danger-hover transition-colors cursor-pointer"
+              >
+                <Icon icon="lucide:x" className="size-3.5" aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </header>
   );

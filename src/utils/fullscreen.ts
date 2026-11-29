@@ -55,18 +55,17 @@ export async function toggleFullscreen(container: HTMLElement | null): Promise<v
         }
       }
     } else {
-      // 退出全屏流程
+      // 退出全屏流程：exitFullscreen() 会触发上方 fullscreenchange 监听器统一还原 Tauri 窗口全屏状态；仅在 DOM 退出异常时兜底调用
       try {
         await document.exitFullscreen();
       } catch (err) {
         console.error('Failed to exit DOM fullscreen:', err);
-      }
-
-      if (isTauri()) {
-        try {
-          await invoke('set_app_fullscreen', { fullscreen: false });
-        } catch (err) {
-          console.error('Failed to restore Tauri window fullscreen:', err);
+        if (isTauri()) {
+          try {
+            await invoke('set_app_fullscreen', { fullscreen: false });
+          } catch (restoreErr) {
+            console.error('Failed to restore Tauri window fullscreen:', restoreErr);
+          }
         }
       }
     }

@@ -8,7 +8,7 @@ import { usePlayerStore } from '@/stores/playerStore';
 
 interface ClipFormProps {
   videoDuration: number;
-  currentVideoTime: number;
+  getCurrentVideoTime: () => number;
   editingClip: Clip | null;
   onSaveClip: (
     startTime: number,
@@ -21,7 +21,7 @@ interface ClipFormProps {
 
 export const ClipForm: React.FC<ClipFormProps> = ({
   videoDuration,
-  currentVideoTime,
+  getCurrentVideoTime,
   editingClip,
   onSaveClip,
   onCancelEdit,
@@ -54,7 +54,7 @@ export const ClipForm: React.FC<ClipFormProps> = ({
 
   // 将当前视频播放时间填入当前激活的时间点
   const handleSetCurrentTimeToActivePoint = (point: 'start' | 'end') => {
-    const formatted = formatTime(currentVideoTime);
+    const formatted = formatTime(getCurrentVideoTime());
     if (point === 'start') {
       setStartStr(formatted);
       setEditingPoint('start');

@@ -11,7 +11,7 @@ import { Button } from '@heroui/react';
 
 interface ClipPanelProps {
   videoDuration: number;
-  currentVideoTime: number;
+  getCurrentVideoTime: () => number;
   clips: Clip[];
   onSaveClip: (
     startTime: number,
@@ -24,7 +24,7 @@ interface ClipPanelProps {
 
 export const ClipPanel: React.FC<ClipPanelProps> = ({
   videoDuration,
-  currentVideoTime,
+  getCurrentVideoTime,
   clips,
   onSaveClip,
   onDeleteClip,
@@ -60,7 +60,7 @@ export const ClipPanel: React.FC<ClipPanelProps> = ({
           <div className="pt-2 pb-4">
             <ClipForm
               videoDuration={videoDuration}
-              currentVideoTime={currentVideoTime}
+              getCurrentVideoTime={getCurrentVideoTime}
               editingClip={editingClip}
               onSaveClip={async (start, end, id, tags) => {
                 const res = await onSaveClip(start, end, id, tags);

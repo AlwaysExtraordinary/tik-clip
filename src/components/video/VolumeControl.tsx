@@ -25,6 +25,7 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [dragVolume, setDragVolume] = useState<number | null>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   // 拖拽时即时使用内部 dragVolume，确保滑块与音量填充柱 100% 毫无延迟同步
   const rawVol = isDragging && dragVolume !== null ? dragVolume : isMuted ? 0 : volume;
@@ -61,6 +62,8 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
       if (closeTimeoutRef.current) {
         clearTimeout(closeTimeoutRef.current);
       }
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
     };
   }, []);
 
@@ -76,6 +79,7 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    dragCleanupRef.current?.();
     setIsDragging(true);
 
     const initialVol = calculateVolumeFromY(e.clientY);
@@ -88,19 +92,32 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
       onVolumeChange(movedVol);
     };
 
-    const handleMouseUp = (upEvent: MouseEvent) => {
-      setIsDragging(false);
-      setDragVolume(null);
+    const cleanup = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+      dragCleanupRef.current = null;
+    };
 
-      if (containerRef.current && !containerRef.current.contains(upEvent.target as Node)) {
+    const handleMouseUp = (upEvent: MouseEvent | FocusEvent) => {
+      setIsDragging(false);
+      setDragVolume(null);
+      cleanup();
+
+      if (
+        'target' in upEvent &&
+        upEvent.target instanceof Node &&
+        containerRef.current &&
+        !containerRef.current.contains(upEvent.target)
+      ) {
         setIsOpen(false);
       }
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
   };
 
   const currentVolRef = useRef(activeVol);

@@ -73,7 +73,7 @@ pub fn handle_stream_request(
                 .status(StatusCode::NOT_MODIFIED)
                 .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
                 .header(ETAG, etag)
-                .header(CACHE_CONTROL, "public, max-age=31536000, immutable")
+                .header(CACHE_CONTROL, "no-cache")
                 .body(Vec::new())?);
         }
     }
@@ -120,7 +120,7 @@ pub fn handle_stream_request(
         )
         .header(ACCEPT_RANGES, "bytes")
         .header(ETAG, &etag)
-        .header(CACHE_CONTROL, "public, max-age=31536000, immutable");
+        .header(CACHE_CONTROL, "no-cache");
 
     // 处理 HEAD 请求
     if request.method() == Method::HEAD {
@@ -139,8 +139,15 @@ pub fn handle_stream_request(
                 // 单次请求默认最大读取 2MB，大幅降低 IPC 序列化与内存复制延迟，保证 seek 秒开
                 const MAX_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
                 let length = first_range.length.min(MAX_CHUNK_SIZE);
-                let end = (start + length - 1).min(total_len.saturating_sub(1));
-                let bytes_to_read = if total_len == 0 { 0 } else { end - start + 1 };
+                let end = start
+                    .saturating_add(length)
+                    .saturating_sub(1)
+                    .min(total_len.saturating_sub(1));
+                let bytes_to_read = if total_len == 0 || length == 0 {
+                    0
+                } else {
+                    end.saturating_sub(start) + 1
+                };
 
                 if total_len > 0 && start < total_len {
                     file.seek(SeekFrom::Start(start))?;

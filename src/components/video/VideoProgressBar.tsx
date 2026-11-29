@@ -1,7 +1,11 @@
-import React, { useRef, useState, useCallback } from 'react';
+import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { formatTime } from '@/utils/time';
 import { cn } from '@/utils/cn';
+import { throttle } from '@/utils/common';
 import { VideoProgressThumbnail } from '@/components/video/VideoProgressThumbnail';
+
+/** 拖拽进度条时主视频 seek 的节流间隔（毫秒） */
+const SCRUB_SEEK_THROTTLE_MS = 80;
 
 interface VideoProgressBarProps {
   currentTime: number;
@@ -23,11 +27,40 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
   videoUrl,
 }) => {
   const barRef = useRef<HTMLDivElement>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const onSeekRef = useRef(onSeek);
+  const throttledSeekRef = useRef<
+    (((time: number) => void) & { cancel: () => void; flush: () => void }) | null
+  >(null);
+
   const [isDragging, setIsDragging] = useState(false);
   const [dragRelativeTime, setDragRelativeTime] = useState<number | null>(null);
   const [hoverPosition, setHoverPosition] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [hasHovered, setHasHovered] = useState(false);
   const [containerWidth, setContainerWidth] = useState(0);
+
+  useEffect(() => {
+    onSeekRef.current = onSeek;
+  }, [onSeek]);
+
+  useEffect(() => {
+    const throttled = throttle(
+      (targetTime: number) => {
+        onSeekRef.current(targetTime);
+      },
+      SCRUB_SEEK_THROTTLE_MS,
+      { leading: true, trailing: true }
+    );
+    throttledSeekRef.current = throttled;
+
+    return () => {
+      throttled.cancel();
+      throttledSeekRef.current = null;
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   // 有效边界计算
   const totalLength = clipDuration !== undefined && clipDuration > 0 ? clipDuration : duration;
@@ -62,6 +95,7 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
 
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
+    dragCleanupRef.current?.();
     setIsDragging(true);
     const target = calculateTargetTime(e);
     setDragRelativeTime(target.relativeTime);
@@ -70,18 +104,27 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const moveTarget = calculateTargetTime(moveEvent);
       setDragRelativeTime(moveTarget.relativeTime);
-      onSeek(moveTarget.absoluteTime);
+      throttledSeekRef.current?.(moveTarget.absoluteTime);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+      dragCleanupRef.current = null;
     };
 
     const handleMouseUp = () => {
+      throttledSeekRef.current?.flush();
       setIsDragging(false);
       setDragRelativeTime(null);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      cleanup();
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
   };
 
   const handleMouseMoveOver = (e: React.MouseEvent) => {
@@ -89,6 +132,7 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
     const rect = barRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
     const ratio = rect.width > 0 ? x / rect.width : 0;
+    if (!hasHovered) setHasHovered(true);
     setHoverPosition(x);
     setHoverTime(ratio * totalLength);
     setContainerWidth(rect.width);
@@ -139,13 +183,14 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
         />
       </div>
 
-      {/* 悬停缩略图预览（带时间标签） */}
-      {showThumbnail && (
+      {/* 悬停缩略图预览（首次悬停后保持离屏解码器存活，避免频繁卸载重建） */}
+      {videoUrl && hasHovered && (
         <VideoProgressThumbnail
-          videoUrl={videoUrl!}
+          videoUrl={videoUrl}
           hoverTime={thumbnailAbsoluteTime}
-          position={hoverPosition!}
+          position={hoverPosition ?? 0}
           containerWidth={containerWidth}
+          visible={showThumbnail}
         />
       )}
 

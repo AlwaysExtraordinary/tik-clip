@@ -332,10 +332,14 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
           movie: targetMovie,
           onComplete: async () => {
             const mediaSource = await mediaSourcePromise;
+            // Web 端若已获取 File 对象，先释放适配器创建的临时 Blob URL，交由 VideoPlayer 统一管理生命周期
+            if (mediaSource.file && mediaSource.src?.startsWith('blob:')) {
+              URL.revokeObjectURL(mediaSource.src);
+            }
             navigate(`/videos/${videoId}`, {
               state: {
                 preloadedVideo: targetMovie.video,
-                preloadedSrc: mediaSource.src || null,
+                preloadedSrc: mediaSource.file ? null : mediaSource.src || null,
                 preloadedFile: mediaSource.file || null,
               },
             });

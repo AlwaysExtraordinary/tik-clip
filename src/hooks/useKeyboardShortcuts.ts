@@ -61,7 +61,9 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers, enabled
       switch (e.code) {
         case 'Space':
           e.preventDefault();
-          handlersRef.current.onTogglePlay?.();
+          if (!e.repeat) {
+            handlersRef.current.onTogglePlay?.();
+          }
           break;
         case 'ArrowLeft':
           e.preventDefault();
@@ -92,19 +94,27 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers, enabled
           break;
         case 'ArrowUp':
           e.preventDefault();
-          handlersRef.current.onPrevious?.();
+          if (!e.repeat) {
+            handlersRef.current.onPrevious?.();
+          }
           break;
         case 'ArrowDown':
           e.preventDefault();
-          handlersRef.current.onNext?.();
+          if (!e.repeat) {
+            handlersRef.current.onNext?.();
+          }
           break;
         case 'KeyF':
           e.preventDefault();
-          handlersRef.current.onToggleFullscreen?.();
+          if (!e.repeat) {
+            handlersRef.current.onToggleFullscreen?.();
+          }
           break;
         case 'KeyM':
           e.preventDefault();
-          handlersRef.current.onToggleMute?.();
+          if (!e.repeat) {
+            handlersRef.current.onToggleMute?.();
+          }
           break;
         default:
           break;
@@ -142,15 +152,33 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers, enabled
       stopFastForward();
     };
 
+    const handleMediaPlayPause = () => {
+      handlersRef.current.onTogglePlay?.();
+    };
+
+    const handleMediaNext = () => {
+      handlersRef.current.onNext?.();
+    };
+
+    const handleMediaPrevious = () => {
+      handlersRef.current.onPrevious?.();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
+    window.addEventListener('tik-clip:media-play-pause', handleMediaPlayPause);
+    window.addEventListener('tik-clip:media-next', handleMediaNext);
+    window.addEventListener('tik-clip:media-previous', handleMediaPrevious);
 
     return () => {
       stopFastForward();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('tik-clip:media-play-pause', handleMediaPlayPause);
+      window.removeEventListener('tik-clip:media-next', handleMediaNext);
+      window.removeEventListener('tik-clip:media-previous', handleMediaPrevious);
     };
   }, [enabled]);
 }
