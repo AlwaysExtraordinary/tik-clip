@@ -18,8 +18,10 @@ interface VideoProgressThumbnailProps {
   videoUrl: string;
   /** 稳定的视频缓存标识（优先传 videoId，避免 Web 端 Blob URL 变化导致缓存失效） */
   cacheKey?: string;
-  /** 要预览的绝对时间（秒） */
+  /** 要预览解码的绝对时间（秒） */
   hoverTime: number;
+  /** 标签展示的时间（秒，片段模式下为相对时间；未传时回退至 hoverTime） */
+  displayTime?: number;
   /** 悬浮框水平像素位置（相对于进度条容器） */
   position: number;
   /** 进度条容器宽度，用于边界限制 */
@@ -44,6 +46,7 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
   videoUrl,
   cacheKey,
   hoverTime,
+  displayTime,
   position,
   containerWidth,
   visible = true,
@@ -308,50 +311,65 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
     };
   }, [quantizedTime, effectiveCacheKey, visible]);
 
-  if (!visible) {
-    return null;
-  }
+  // 切换视频源时重置上一视频的缩略图帧，避免跨视频闪现旧画面
+  useEffect(() => {
+    setThumbnailSrc(getVideoFrameCache(effectiveCacheKey).get(quantizedTime) ?? null);
+    // 仅在切换视频缓存键时执行重置，普通 hover 移动保留上一帧直至新帧捕获完成以消除闪烁
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveCacheKey]);
 
-  // 计算缩略图位置（居中于悬浮位置，并限制不超出容器边界）
-  const clampedLeft = Math.max(0, Math.min(position, containerWidth));
+  // 计算缩略图水平位置（居中于悬浮点，并按缩略图半宽约束在容器边界内防止被裁切）
+  const halfWidth = thumbSize.width / 2;
+  const clampedLeft =
+    containerWidth > thumbSize.width
+      ? Math.max(halfWidth, Math.min(position, containerWidth - halfWidth))
+      : containerWidth > 0
+        ? containerWidth / 2
+        : position;
+
+  // 标签展示时间：优先使用相对展示时间，确保与控制栏显示一致
+  const labelTime = displayTime !== undefined ? displayTime : hoverTime;
 
   return (
     <div
-      className="absolute -translate-x-1/2 pointer-events-none select-none z-50"
+      aria-hidden={!visible}
+      className={cn(
+        'pointer-events-none absolute z-50 -translate-x-1/2 select-none',
+        'transition-[opacity,translate] duration-150 ease-out motion-reduce:transition-none',
+        visible ? 'translate-y-0 opacity-100' : 'translate-y-1.5 opacity-0'
+      )}
       style={{
         left: `${clampedLeft}px`,
-        bottom: '22px',
+        bottom: '34px',
       }}
     >
-      {/* 缩略图容器 */}
+      {/* 一体化缩略图画框（时间标签内嵌于底部渐变衬底，消除双层割裂感） */}
       <div
         className={cn(
-          'rounded-lg overflow-hidden',
-          'bg-surface shadow-card backdrop-blur-sm',
-          'transition-opacity duration-150',
-          thumbnailSrc ? 'opacity-100' : 'opacity-60'
+          'relative overflow-hidden rounded-xl',
+          'bg-surface border-border/60 ring-foreground/[0.08] shadow-floating border ring-1 ring-inset'
         )}
         style={{ width: thumbSize.width, height: thumbSize.height }}
       >
         {thumbnailSrc ? (
-          <img src={thumbnailSrc} alt="" className="w-full h-full object-cover" draggable={false} />
+          <img
+            src={thumbnailSrc}
+            alt=""
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-surface">
-            <div className="size-4 rounded-full border-2 border-foreground/30 border-t-foreground/80 animate-spin" />
+          <div className="bg-surface-hover/70 flex h-full w-full items-center justify-center">
+            <div className="border-foreground/20 border-t-foreground/70 size-4 animate-spin rounded-full border-2 motion-reduce:animate-none" />
           </div>
         )}
-      </div>
 
-      {/* 时间标签 */}
-      <div className="mt-1 flex justify-center">
-        <span
-          className={cn(
-            'px-2 py-0.5 rounded-md text-[11px] font-semibold',
-            'bg-surface border border-border shadow-card text-foreground/80'
-          )}
-        >
-          {formatTime(quantizedTime)}
-        </span>
+        {/* 底部渐变暗角衬底 + 内嵌时间文本，保证任意画面亮度下的高对比可读性 */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2 pt-5 pb-1.5">
+          <span className="text-[11px] leading-none font-medium tracking-wide text-white tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+            {formatTime(labelTime)}
+          </span>
+        </div>
       </div>
     </div>
   );
