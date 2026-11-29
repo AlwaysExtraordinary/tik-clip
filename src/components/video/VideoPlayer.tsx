@@ -11,6 +11,24 @@ import { cn } from '@/utils/cn';
 import { toggleFullscreen } from '@/utils/fullscreen';
 import { useWakeLock } from '@/hooks/useWakeLock';
 
+// 检测当前运行环境是否为 Apple WebKit（macOS/iOS WKWebView 及 Safari）
+// Tauri macOS 的 WKWebView UA 不含 "Safari"，需基于 AppleWebKit 与 Apple 平台/厂商识别并排除 Chromium/Firefox
+function isAppleWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  if (/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS|Android/i.test(ua)) {
+    return false;
+  }
+  return (
+    /AppleWebKit/i.test(ua) &&
+    (/Macintosh|Mac OS X|iPhone|iPad|iPod/i.test(ua) || /Apple/i.test(navigator.vendor))
+  );
+}
+
+// Apple WebKit (AVFoundation) 在 playbackRate > 2 时会强制切入仅解码关键帧（I-frame）模式，
+// 导致常规 GOP 视频画面卡住不动；因此 Apple WebKit 下使用 2 倍速以保证全帧流畅解码
+const FAST_FORWARD_RATE = isAppleWebKit() ? 2 : 3;
+
 interface VideoPlayerProps {
   file?: File | null;
   src?: string | null;
@@ -576,14 +594,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     [handleSeek, isClipMode, startTime, endTime, duration, onClipEnded]
   );
 
-  // 长按右方向键 3 倍速播放处理
+  // 长按右方向键倍速播放处理（常规环境 3 倍速，Apple WebKit 环境 2 倍速）
   const handleFastForwardStart = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
 
     clipEndedNotifiedRef.current = false;
     wasPausedBeforeFastForwardRef.current = video.paused;
-    video.playbackRate = 3;
+    video.playbackRate = FAST_FORWARD_RATE;
     if (video.paused) {
       if (isClipMode && endTime !== undefined && video.currentTime >= endTime - 0.05) {
         video.currentTime = startTime || 0;
@@ -765,7 +783,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setDuration(video.duration || 0);
     video.volume = volume;
     video.muted = isMuted;
-    video.playbackRate = isFastForwarding ? 3 : 1;
+    video.playbackRate = isFastForwarding ? FAST_FORWARD_RATE : 1;
     clipEndedNotifiedRef.current = false;
 
     // WebKit / Safari 下处理多音轨及确保音频轨道激活
@@ -1047,7 +1065,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <ClipProgress currentTime={currentTime} startTime={startTime} endTime={endTime} />
         )}
 
-      {/* 长按 3 倍速播放提示徽章 */}
+      {/* 长按倍速播放提示徽章 */}
       {isFastForwarding && (
         <div
           className="pointer-events-none absolute top-6 left-1/2 z-30 flex -translate-x-1/2 select-none items-center 
@@ -1055,7 +1073,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             shadow-xl backdrop-blur-md @xl:text-sm"
         >
           <Icon icon="lucide:fast-forward" className="text-primary size-4 animate-pulse" />
-          <span>{t('player.xTimes', { x: 3 }) + t('player.fastForwarding')}</span>
+          <span>{t('player.xTimes', { x: FAST_FORWARD_RATE }) + t('player.fastForwarding')}</span>
         </div>
       )}
     </div>
