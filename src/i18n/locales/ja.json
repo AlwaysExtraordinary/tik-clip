@@ -185,7 +185,7 @@
     "mute": "ミュート",
     "unmute": "ミュート解除",
     "fastForwarding": "早送り中",
-    "xTimes": "{{x}}倍速",
+    "xTimes": "{{x}} 倍速",
     "goToVideoDetail": "動画詳細へ移動"
   },
   "coverflow": {

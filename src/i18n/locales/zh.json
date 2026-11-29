@@ -185,7 +185,7 @@
     "mute": "静音",
     "unmute": "取消静音",
     "fastForwarding": "快进中",
-    "xTimes": "{{x}}倍速",
+    "xTimes": "{{x}} 倍速",
     "goToVideoDetail": "跳转到视频详情"
   },
   "coverflow": {
