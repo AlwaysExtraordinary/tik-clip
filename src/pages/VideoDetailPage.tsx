@@ -14,6 +14,7 @@ import {
 } from '@/services/fileSystem/index';
 import { generateClipId } from '@/utils/id';
 import { useDirectory } from '@/hooks/useDirectory';
+import { useDesktopFullscreen } from '@/hooks/useFullscreen';
 import { VideoPlayer } from '@/components/video/VideoPlayer';
 import { ClipPanel } from '@/components/clip/ClipPanel';
 import { EmptyState } from '@/components/video/EmptyState';
@@ -41,6 +42,7 @@ export const VideoDetailPage: React.FC = () => {
 
   const { directoryRef, directoryHandle, isHandleRestoring, hasDirectoryPermission } =
     useDirectory();
+  const isDesktopFullscreen = useDesktopFullscreen();
   const activeDirectory = useMemo(
     () =>
       directoryRef ||
@@ -245,7 +247,12 @@ export const VideoDetailPage: React.FC = () => {
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-1 flex-col p-4 md:p-6 lg:p-8">
+    <div
+      className={cn(
+        'flex h-full min-h-0 flex-1 flex-col p-4 md:p-6 lg:p-8',
+        !isDesktopFullscreen && '@container'
+      )}
+    >
       {/* 移动端片段面板背景遮罩 */}
       {shouldRenderClipPanel && (
         <div

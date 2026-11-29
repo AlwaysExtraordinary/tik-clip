@@ -5,7 +5,7 @@ import { VideoPlayer } from '@/components/video/VideoPlayer';
 import { releaseThumbnailVideoByUrl } from '@/services/progressThumbnailCache';
 import { EmptyState } from '@/components/video/EmptyState';
 import { usePlayerStore } from '@/stores/playerStore';
-import { toggleFullscreen } from '@/utils/fullscreen';
+import { useElementFullscreen } from '@/hooks/useFullscreen';
 import { cn } from '@/utils/cn';
 import { debounce, throttle } from '@/utils/common';
 
@@ -100,7 +100,6 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
 
   const [maxRenderedIndex, setMaxRenderedIndex] = useState(() => Math.max(safeInitialIndex + 3, 3));
   const [, setContainerHeight] = useState(1);
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // 引用与标志：记录容器上一已知高度、初次挂载状态、尺寸变更防抖状态、程序化翻页预期索引等
   const prevHeightRef = useRef<number>(0);
@@ -546,21 +545,24 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     };
   }, [handleScrollSettle]);
 
+  // 统一全屏控制与状态监听
+  const handleFullscreenChange = useCallback(() => {
+    markResizing();
+  }, [markResizing]);
+
+  const {
+    isFullscreen,
+    isDesktopFullscreen,
+    toggle: toggleContainerFullscreen,
+  } = useElementFullscreen(containerRef, {
+    onChange: handleFullscreenChange,
+  });
+
   // 全屏切换
   const handleToggleFullscreen = useCallback(() => {
     markResizing();
-    toggleFullscreen(containerRef.current);
-  }, [markResizing]);
-
-  // 全屏状态监听
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      markResizing();
-      setIsFullscreen(!!document.fullscreenElement);
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, [markResizing]);
+    toggleContainerFullscreen();
+  }, [markResizing, toggleContainerFullscreen]);
 
   // 刷新重看处理：重置容器滚动位置与当前索引，并触发外部重新洗牌
   const handleRefresh = useCallback(() => {
@@ -586,9 +588,12 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full overflow-y-scroll overflow-x-hidden select-none snap-y snap-mandatory no-scrollbar ${
-        isFullscreen ? 'rounded-none' : 'rounded-3xl'
-      }`}
+      className={cn(
+        'overflow-y-scroll overflow-x-hidden select-none snap-y snap-mandatory no-scrollbar',
+        isDesktopFullscreen
+          ? 'fixed inset-0 z-100 w-screen h-screen bg-background rounded-none'
+          : cn('relative w-full h-full', isFullscreen ? 'rounded-none' : 'rounded-3xl')
+      )}
       style={{
         scrollSnapType: 'y mandatory',
         overscrollBehaviorY: 'contain',
