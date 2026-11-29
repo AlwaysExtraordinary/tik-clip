@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ThemeMode, SupportedLanguage, StartupPage } from '@/types/settings';
+import { ThemeMode, SupportedLanguage, StartupPage, SidebarTabId } from '@/types/settings';
 import {
   getStoredTheme,
   setStoredTheme,
@@ -7,8 +7,23 @@ import {
   setStoredLanguage,
   getStoredStartupPage,
   setStoredStartupPage,
+  getStoredSidebarTabOrder,
+  setStoredSidebarTabOrder,
+  getStoredHiddenSidebarTabs,
+  setStoredHiddenSidebarTabs,
 } from '@/db/settings';
+import {
+  DEFAULT_SIDEBAR_TAB_ORDER,
+  normalizeSidebarTabOrder,
+  normalizeHiddenSidebarTabs,
+  resolveValidStartupPage,
+} from '@/utils/constants';
 import i18n from '@/i18n';
+
+const STORAGE_KEY_SIDEBAR_TAB_ORDER = 'tik_clip_sidebar_tab_order';
+const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
+let hasSidebarTabOrderMutated = false;
+let hasHiddenSidebarTabsMutated = false;
 
 const getInitialThumbnailPreview = (): boolean => {
   try {
@@ -49,10 +64,46 @@ const getInitialStartupPage = (): StartupPage => {
   return '/clips';
 };
 
+// 从 localStorage 同步读取初始侧边栏标签顺序，避免启动渲染闪烁
+const getInitialSidebarTabOrder = (): SidebarTabId[] => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_SIDEBAR_TAB_ORDER);
+    if (saved) {
+      return normalizeSidebarTabOrder(JSON.parse(saved));
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return normalizeSidebarTabOrder(null);
+};
+
+// 从 localStorage 同步读取初始隐藏侧边栏标签列表，避免启动渲染闪烁
+const getInitialHiddenSidebarTabs = (order: readonly SidebarTabId[]): SidebarTabId[] => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_HIDDEN_SIDEBAR_TABS);
+    if (saved) {
+      return normalizeHiddenSidebarTabs(JSON.parse(saved), order);
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return [];
+};
+
+const initialSidebarTabOrder = getInitialSidebarTabOrder();
+const initialHiddenSidebarTabs = getInitialHiddenSidebarTabs(initialSidebarTabOrder);
+const initialStartupPage = resolveValidStartupPage(
+  getInitialStartupPage(),
+  initialSidebarTabOrder,
+  initialHiddenSidebarTabs
+);
+
 interface SettingsState {
   theme: ThemeMode;
   language: SupportedLanguage;
   startupPage: StartupPage;
+  sidebarTabOrder: SidebarTabId[];
+  hiddenSidebarTabs: SidebarTabId[];
   isSettingsOpen: boolean; //设置侧边栏是否打开
   showThumbnailPreview: boolean; //是否显示进度条缩略图
   showCoverflowPreview: boolean; //是否开启封面流展示预览
@@ -61,6 +112,9 @@ interface SettingsState {
   setTheme: (theme: ThemeMode) => void;
   setLanguage: (language: SupportedLanguage) => void;
   setStartupPage: (startupPage: StartupPage) => void;
+  setSidebarTabOrder: (order: SidebarTabId[]) => void;
+  setSidebarTabVisible: (tabId: SidebarTabId, visible: boolean) => void;
+  resetSidebarTabs: () => void;
   setIsSettingsOpen: (isOpen: boolean) => void;
   setShowThumbnailPreview: (show: boolean) => void;
   toggleShowThumbnailPreview: () => void;
@@ -71,12 +125,16 @@ interface SettingsState {
   initTheme: () => Promise<void>;
   initLanguage: () => Promise<void>;
   initStartupPage: () => Promise<void>;
+  initSidebarTabOrder: () => Promise<void>;
+  initHiddenSidebarTabs: () => Promise<void>;
 }
 
-export const useSettingsStore = create<SettingsState>((set) => ({
+export const useSettingsStore = create<SettingsState>((set, get) => ({
   theme: 'system',
   language: 'zh',
-  startupPage: getInitialStartupPage(),
+  startupPage: initialStartupPage,
+  sidebarTabOrder: initialSidebarTabOrder,
+  hiddenSidebarTabs: initialHiddenSidebarTabs,
   isSettingsOpen: false,
   showThumbnailPreview: getInitialThumbnailPreview(),
   showCoverflowPreview: getInitialCoverflowPreview(),
@@ -99,6 +157,68 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     }
     set({ startupPage });
     setStoredStartupPage(startupPage).catch(console.error);
+  },
+  setSidebarTabOrder: (order) => {
+    const normalized = normalizeSidebarTabOrder(order);
+    hasSidebarTabOrderMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_SIDEBAR_TAB_ORDER, JSON.stringify(normalized));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ sidebarTabOrder: normalized });
+    setStoredSidebarTabOrder(normalized).catch(console.error);
+  },
+  setSidebarTabVisible: (tabId, visible) => {
+    const { sidebarTabOrder, hiddenSidebarTabs, startupPage } = get();
+    const hiddenSet = new Set(hiddenSidebarTabs);
+
+    if (visible) {
+      hiddenSet.delete(tabId);
+    } else {
+      // 至少保留一个可见标签页，禁止隐藏最后一个可见项
+      const visibleCount = sidebarTabOrder.filter((id) => !hiddenSet.has(id)).length;
+      if (!hiddenSet.has(tabId) && visibleCount <= 1) {
+        return;
+      }
+      hiddenSet.add(tabId);
+    }
+
+    const nextHidden = normalizeHiddenSidebarTabs(Array.from(hiddenSet), sidebarTabOrder);
+    hasHiddenSidebarTabsMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_HIDDEN_SIDEBAR_TABS, JSON.stringify(nextHidden));
+    } catch {
+      // 忽略存储错误
+    }
+
+    const nextStartupPage = resolveValidStartupPage(startupPage, sidebarTabOrder, nextHidden);
+    if (nextStartupPage !== startupPage) {
+      try {
+        localStorage.setItem('tik_clip_startup_page', nextStartupPage);
+      } catch {
+        // 忽略存储错误
+      }
+      setStoredStartupPage(nextStartupPage).catch(console.error);
+    }
+
+    set({ hiddenSidebarTabs: nextHidden, startupPage: nextStartupPage });
+    setStoredHiddenSidebarTabs(nextHidden).catch(console.error);
+  },
+  resetSidebarTabs: () => {
+    const defaultOrder = [...DEFAULT_SIDEBAR_TAB_ORDER];
+    const defaultHidden: SidebarTabId[] = [];
+    hasSidebarTabOrderMutated = true;
+    hasHiddenSidebarTabsMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_SIDEBAR_TAB_ORDER, JSON.stringify(defaultOrder));
+      localStorage.setItem(STORAGE_KEY_HIDDEN_SIDEBAR_TABS, JSON.stringify(defaultHidden));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ sidebarTabOrder: defaultOrder, hiddenSidebarTabs: defaultHidden });
+    setStoredSidebarTabOrder(defaultOrder).catch(console.error);
+    setStoredHiddenSidebarTabs(defaultHidden).catch(console.error);
   },
   setIsSettingsOpen: (isSettingsOpen) => set({ isSettingsOpen }),
   setShowThumbnailPreview: (show) => {
@@ -175,7 +295,40 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   initStartupPage: async () => {
     try {
       const stored = await getStoredStartupPage();
-      set({ startupPage: stored });
+      const { sidebarTabOrder, hiddenSidebarTabs } = get();
+      const validStartup = resolveValidStartupPage(stored, sidebarTabOrder, hiddenSidebarTabs);
+      set({ startupPage: validStartup });
+    } catch {
+      // 忽略错误，使用回退值
+    }
+  },
+  initSidebarTabOrder: async () => {
+    try {
+      const stored = await getStoredSidebarTabOrder();
+      if (!stored || hasSidebarTabOrderMutated) return;
+      try {
+        localStorage.setItem(STORAGE_KEY_SIDEBAR_TAB_ORDER, JSON.stringify(stored));
+      } catch {
+        // 忽略存储错误
+      }
+      set({ sidebarTabOrder: stored });
+    } catch {
+      // 忽略错误，使用回退值
+    }
+  },
+  initHiddenSidebarTabs: async () => {
+    try {
+      const stored = await getStoredHiddenSidebarTabs();
+      if (!stored || hasHiddenSidebarTabsMutated) return;
+      const { sidebarTabOrder, startupPage } = get();
+      const normalized = normalizeHiddenSidebarTabs(stored, sidebarTabOrder);
+      const validStartup = resolveValidStartupPage(startupPage, sidebarTabOrder, normalized);
+      try {
+        localStorage.setItem(STORAGE_KEY_HIDDEN_SIDEBAR_TABS, JSON.stringify(normalized));
+      } catch {
+        // 忽略存储错误
+      }
+      set({ hiddenSidebarTabs: normalized, startupPage: validStartup });
     } catch {
       // 忽略错误，使用回退值
     }

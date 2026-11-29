@@ -22,6 +22,8 @@ export interface Video {
   coverSize?: number;
   videoLastModified?: number;
   videoSize?: number;
+  dataJsonLastModified?: number;
+  dataJsonSize?: number;
 }
 
 export interface VideoMetadata {

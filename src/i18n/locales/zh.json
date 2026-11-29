@@ -6,7 +6,11 @@
     "settings": "设置",
     "collapseSidebar": "收起侧边栏",
     "expandSidebar": "展开侧边栏",
-    "toggleSidebar": "切换侧边栏"
+    "toggleSidebar": "切换侧边栏",
+    "navigation": "主导航",
+    "reorderHint": "可使用鼠标拖拽或 Alt 加方向键调整顺序",
+    "reordered": "{{label}} 已移动到第 {{position}} 位，共 {{total}} 项",
+    "reorderCancelled": "已取消调整 {{label}} 的顺序"
   },
   "settings": {
     "title": "设置",
@@ -30,7 +34,13 @@
     "singlePageCover": "视频页显示单页封面",
     "singlePageCoverDesc": "开启后封面图仅显示正面单页封面，默认显示完整封面",
     "coverflowPreview": "封面流展示预览",
-    "coverflowPreviewDesc": "封面流点击放大预览封面"
+    "coverflowPreviewDesc": "封面流点击放大预览封面",
+    "sidebarTabs": "侧边栏导航",
+    "sidebarTabsDesc": "拖动左侧手柄调整顺序，切换开关控制显示与隐藏",
+    "resetDefault": "恢复默认",
+    "dragToReorderTab": "拖动调整「{{label}}」的排序",
+    "toggleTabVisibility": "切换「{{label}}」在侧边栏的显示状态",
+    "sidebarTabsMinOneHint": "至少保留一个可见导航页"
   },
   "languages": {
     "zh": "简体中文",
@@ -199,6 +209,7 @@
     "tryOtherActor": "请尝试切换其他演员或选择全部"
   },
   "common": {
+    "back": "返回",
     "cancel": "取消",
     "confirm": "确定",
     "delete": "删除",

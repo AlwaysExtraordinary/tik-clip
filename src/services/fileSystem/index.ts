@@ -8,6 +8,7 @@ import { Clip } from '@/types/clip';
 export * from './types';
 export { WebFileSystemAdapter } from './webAdapter';
 export { TauriFileSystemAdapter } from './tauriAdapter';
+export { isFolderRecentlySelfWritten } from './scanUtils';
 
 export function isTauri(): boolean {
   try {
@@ -186,20 +187,6 @@ export async function getVideoMediaSource(
   return fileSystemAdapter.getVideoSource(ref, folderName, fileName);
 }
 
-export async function getVideoFileFromHandle(
-  target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string,
-  fileName: string
-): Promise<File> {
-  const source = await getVideoMediaSource(target, folderName, fileName);
-  if (source.file) {
-    return source.file;
-  }
-  // 在 Tauri 模式下，直接获取 Blob 并构建 File 对象（若某些旧代码强制需要 File）
-  const blob = await getImageBlobFromHandle(target, folderName, fileName);
-  return new File([blob || new Blob([])], fileName, { type: 'video/mp4' });
-}
-
 export async function getImageBlobFromHandle(
   target: DirectoryRef | FileSystemDirectoryHandle,
   folderName: string,
@@ -328,13 +315,19 @@ export async function scanVideoDirectory(
   target: DirectoryRef | FileSystemDirectoryHandle,
   onProgress?: (progress: ScanProgress) => void
 ): Promise<Video[]> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
+  const ref = toDirectoryRef(target);
   return fileSystemAdapter.scanVideos(ref, onProgress);
+}
+
+/**
+ * 增量扫描指定子文件夹列表
+ * @param target 根目录引用或句柄
+ * @param folderNames 发生变动的一级子文件夹名称列表
+ */
+export async function scanVideoFolders(
+  target: DirectoryRef | FileSystemDirectoryHandle,
+  folderNames: string[]
+): Promise<boolean> {
+  const ref = toDirectoryRef(target);
+  return fileSystemAdapter.scanFolders(ref, folderNames);
 }

@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Switch } from '@heroui/react';
+import { Surface, Switch } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -13,30 +13,32 @@ export const CoverflowSettings: React.FC = () => {
   const { showCoverflowPreview, setShowCoverflowPreview } = useSettingsStore();
 
   return (
-    <div className="space-y-5">
-      {/* 封面流展示预览 */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <label className="text-sm font-medium text-foreground">
-            {t('settings.coverflowPreview')}
-          </label>
-          <span className="text-xs text-foreground-muted">
-            {t('settings.coverflowPreviewDesc')}
-          </span>
+    <div className="space-y-4">
+      <Surface variant="secondary" className="rounded-2xl border border-border/70">
+        {/* 封面流展示预览 */}
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <label className="text-sm font-medium text-foreground">
+              {t('settings.coverflowPreview')}
+            </label>
+            <span className="text-xs text-foreground-muted">
+              {t('settings.coverflowPreviewDesc')}
+            </span>
+          </div>
+          <Switch
+            isSelected={showCoverflowPreview}
+            onChange={setShowCoverflowPreview}
+            aria-label={t('settings.coverflowPreview')}
+            size="md"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
         </div>
-        <Switch
-          isSelected={showCoverflowPreview}
-          onChange={setShowCoverflowPreview}
-          aria-label={t('settings.coverflowPreview')}
-          size="md"
-        >
-          <Switch.Content>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
-      </div>
+      </Surface>
     </div>
   );
 };

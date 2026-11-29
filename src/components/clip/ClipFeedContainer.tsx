@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { ShuffleItem } from '@/types/clip';
 import { ShuffleQueue } from '@/services/shuffle';
 import { VideoPlayer } from '@/components/video/VideoPlayer';
+import { releaseThumbnailVideoByUrl } from '@/services/progressThumbnailCache';
 import { EmptyState } from '@/components/video/EmptyState';
 import { usePlayerStore } from '@/stores/playerStore';
 import { toggleFullscreen } from '@/utils/fullscreen';
@@ -17,6 +18,12 @@ const MOUSE_WHEEL_THROTTLE_MS = 380;
 
 /** 传统物理鼠标滚轮判定：标准物理步长（100 或 120 像素刻度） */
 const MOUSE_WHEEL_STANDARD_STEPS = [100, 120] as const;
+
+/** 片段流共享媒体源 LRU 缓存容量（按 videoId 复用 File 与 Object URL，减少重复查句柄与解码缓冲失效） */
+const MEDIA_CACHE_MAX_SIZE = 10;
+
+/** 相邻项后台预加载延迟（ms），快速连续切集时跳过中间项的磁盘读取 */
+const NEIGHBOR_PRELOAD_DELAY_MS = 120;
 
 export interface MediaSourceData {
   file?: File | null;
@@ -102,17 +109,33 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   const initialIndexRef = useRef<number>(safeInitialIndex);
   const pendingTargetIndexRef = useRef<number | null>(null);
 
-  // 媒体源状态映射：videoId -> MediaSourceData（按视频 ID 共享并随滑动窗口淘汰）
+  // 媒体源状态映射：videoId -> MediaSourceData（按 videoId 共享同一个 Object URL / stream URL）
   const [mediaMap, setMediaMap] = useState<Record<string, MediaSourceData>>({});
 
-  // 保持最新 mediaMap 引用，供异步预加载回调读取最新映射
-  const mediaMapRef = useRef(mediaMap);
-  useEffect(() => {
-    mediaMapRef.current = mediaMap;
-  }, [mediaMap]);
+  // 共享媒体源 LRU 缓存（Map 保持插入顺序，最近使用的移至末尾）
+  const mediaCacheRef = useRef<Map<string, MediaSourceData>>(new Map());
 
   // 正在请求中的视频 ID 集合，避免重复并发发起相同视频的加载
   const loadingVideoIdsRef = useRef<Set<string>>(new Set());
+
+  // 标记容器挂载状态（仅用于区分组件卸载与普通切集，防止切集打断正在加载中的目标项）
+  const isMountedRef = useRef(true);
+
+  // 组件卸载时统一释放 LRU 缓存中创建的所有 Blob URL
+  useEffect(() => {
+    isMountedRef.current = true;
+    const cache = mediaCacheRef.current;
+    return () => {
+      isMountedRef.current = false;
+      for (const entry of cache.values()) {
+        if (entry.src?.startsWith('blob:')) {
+          releaseThumbnailVideoByUrl(entry.src);
+          URL.revokeObjectURL(entry.src);
+        }
+      }
+      cache.clear();
+    };
+  }, []);
 
   // 尺寸变更防抖实例引用
   const endResizingRef = useRef<((() => void) & { cancel: () => void }) | null>(null);
@@ -217,45 +240,75 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   }, [markResizing]);
 
   /**
-   * 后台异步预加载当前项及前后相邻项（前后各 1 项）的视频媒体源，
-   * 按 video.id 共享缓存并在滑出窗口后释放不再使用的 Blob URL
+   * 加载当前项及前后相邻项（前后各 1 项）的视频媒体源：
+   * 1. 当前项立即加载；前后相邻项延迟 120ms 预载，快速连续翻页时不浪费磁盘读取；
+   * 2. 按 video.id 维护容量为 MEDIA_CACHE_MAX_SIZE 的共享 LRU 缓存与单一 Blob URL，
+   *    同一视频的多个片段共享 URL 与浏览器媒体缓存，仅在淘汰或卸载时释放 Blob URL。
    */
   useEffect(() => {
-    const preloadIndices = [currentIndex, currentIndex + 1, currentIndex - 1].filter(
-      (idx) => idx >= 0 && idx < shuffleQueue.totalCount
-    );
-
-    const activeVideoIds = new Set<string>();
-    const itemsToLoad: ShuffleItem[] = [];
-
-    for (const idx of preloadIndices) {
-      const item = shuffleQueue.getItemAt(idx);
-      if (!item) continue;
-
-      const videoId = item.video.id;
-      activeVideoIds.add(videoId);
-      if (!mediaMapRef.current[videoId] && !loadingVideoIdsRef.current.has(videoId)) {
-        itemsToLoad.push(item);
+    const getActiveVideoIds = (): Set<string> => {
+      const ids = new Set<string>();
+      const base = currentIndexRef.current;
+      for (const idx of [base, base + 1, base - 1]) {
+        const it = shuffleQueue.getItemAt(idx);
+        if (it) ids.add(it.video.id);
       }
-    }
+      return ids;
+    };
 
-    // 清理滑出活跃窗口（前/中/后）的媒体源缓存
-    setMediaMap((prev) => {
-      let changed = false;
-      const next: Record<string, MediaSourceData> = {};
-      for (const [vid, entry] of Object.entries(prev)) {
-        if (activeVideoIds.has(vid)) {
-          next[vid] = entry;
-        } else {
-          changed = true;
+    const syncMediaMapFromCache = () => {
+      if (!isMountedRef.current) return;
+      const activeIds = getActiveVideoIds();
+      setMediaMap((prev) => {
+        const next: Record<string, MediaSourceData> = {};
+
+        for (const vid of activeIds) {
+          const cached = mediaCacheRef.current.get(vid);
+          if (cached) {
+            next[vid] = cached;
+          }
+        }
+
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(next);
+        const changed =
+          prevKeys.length !== nextKeys.length || nextKeys.some((k) => prev[k] !== next[k]);
+        return changed ? next : prev;
+      });
+    };
+
+    const evictOverflowCache = () => {
+      const cache = mediaCacheRef.current;
+      if (cache.size <= MEDIA_CACHE_MAX_SIZE) return;
+
+      const activeIds = getActiveVideoIds();
+      for (const [vid, entry] of cache.entries()) {
+        if (cache.size <= MEDIA_CACHE_MAX_SIZE) break;
+        if (activeIds.has(vid)) continue;
+
+        cache.delete(vid);
+        if (entry.src?.startsWith('blob:')) {
+          releaseThumbnailVideoByUrl(entry.src);
+          URL.revokeObjectURL(entry.src);
         }
       }
-      return changed ? next : prev;
-    });
+    };
 
-    for (const item of itemsToLoad) {
+    const ensureItemLoaded = (item: ShuffleItem | null) => {
+      if (!item || !isMountedRef.current) return;
       const videoId = item.video.id;
-      if (loadingVideoIdsRef.current.has(videoId)) continue;
+      const cache = mediaCacheRef.current;
+
+      // LRU 命中：刷新新鲜度并直接同步到 state
+      const existing = cache.get(videoId);
+      if (existing) {
+        cache.delete(videoId);
+        cache.set(videoId, existing);
+        syncMediaMapFromCache();
+        return;
+      }
+
+      if (loadingVideoIdsRef.current.has(videoId)) return;
       loadingVideoIdsRef.current.add(videoId);
 
       void (async () => {
@@ -263,42 +316,65 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
           const source = await loadMediaSource(item);
           if (!source) return;
 
-          // Web 端若已拿到 File 对象，立即释放适配器创建的临时 Blob URL，交由 VideoPlayer 统一管理生命周期
-          if (source.file && source.src?.startsWith('blob:')) {
-            URL.revokeObjectURL(source.src);
+          // Web 端按 videoId 统一创建一个共享 Object URL；Tauri 端直接使用 stream:// URL
+          let sharedSrc: string | null = null;
+          if (source.file) {
+            sharedSrc = source.src?.startsWith('blob:')
+              ? source.src
+              : URL.createObjectURL(source.file);
+          } else {
+            sharedSrc = source.src ?? null;
           }
 
-          const normalizedSource: MediaSourceData = source.file
-            ? { file: source.file, src: null }
-            : { src: source.src ?? null };
+          if (!sharedSrc) return;
 
-          // 若加载完成时该视频已不在活跃窗口内，直接丢弃
-          const latestWindow = [
-            currentIndexRef.current,
-            currentIndexRef.current + 1,
-            currentIndexRef.current - 1,
-          ];
-          const stillNeeded = latestWindow.some(
-            (idx) => shuffleQueue.getItemAt(idx)?.video.id === videoId
-          );
-          if (!stillNeeded) {
+          if (!isMountedRef.current) {
+            if (sharedSrc.startsWith('blob:')) {
+              releaseThumbnailVideoByUrl(sharedSrc);
+              URL.revokeObjectURL(sharedSrc);
+            }
             return;
           }
 
-          setMediaMap((prev) => {
-            if (prev[videoId]) return prev;
-            return {
-              ...prev,
-              [videoId]: normalizedSource,
-            };
-          });
+          const latestActiveIds = getActiveVideoIds();
+          if (!latestActiveIds.has(videoId) && cache.size >= MEDIA_CACHE_MAX_SIZE) {
+            if (sharedSrc.startsWith('blob:')) {
+              releaseThumbnailVideoByUrl(sharedSrc);
+              URL.revokeObjectURL(sharedSrc);
+            }
+            return;
+          }
+
+          if (!cache.has(videoId)) {
+            cache.set(videoId, { src: sharedSrc });
+            evictOverflowCache();
+          } else if (sharedSrc.startsWith('blob:')) {
+            releaseThumbnailVideoByUrl(sharedSrc);
+            URL.revokeObjectURL(sharedSrc);
+          }
+
+          syncMediaMapFromCache();
         } catch (err) {
           console.warn(`Failed to preload media for video ${videoId}:`, err);
         } finally {
           loadingVideoIdsRef.current.delete(videoId);
         }
       })();
-    }
+    };
+
+    // 先同步已有缓存，再立即加载当前播放项
+    syncMediaMapFromCache();
+    ensureItemLoaded(shuffleQueue.getItemAt(currentIndex));
+
+    // 延迟预载相邻项，避免快速连续滚动时对跳过片段发起无效磁盘读取
+    const neighborTimer = setTimeout(() => {
+      ensureItemLoaded(shuffleQueue.getItemAt(currentIndex + 1));
+      ensureItemLoaded(shuffleQueue.getItemAt(currentIndex - 1));
+    }, NEIGHBOR_PRELOAD_DELAY_MS);
+
+    return () => {
+      clearTimeout(neighborTimer);
+    };
   }, [currentIndex, loadMediaSource, queueVersion, shuffleQueue, shuffleQueue.totalCount]);
 
   // 滚动吸附完成结算
@@ -562,8 +638,8 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
             {isNearCurrent ? (
               <VideoPlayer
                 key={item.clip.id}
-                file={mediaSource?.file}
                 src={mediaSource?.src}
+                videoCacheKey={item.video.id}
                 startTime={item.clip.startTime}
                 endTime={item.clip.endTime}
                 initialTime={index === initialIndex ? initialTime : undefined}

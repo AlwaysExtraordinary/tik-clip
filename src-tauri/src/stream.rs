@@ -1,17 +1,38 @@
 use http_range::HttpRange;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use tauri::http::{
     header::{
         ACCEPT_RANGES, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
         ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE,
-        CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE,
+        CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
     },
     Method, Request, Response, StatusCode,
 };
 
-/// 处理 stream:// 协议的流式媒体请求，支持 HTTP Range（206 Partial Content）分片、ETag 协商缓存和 CORS
+/// 单次 Range / 初始分片最大读取大小（2MB），兼顾 seek 响应速度与 IPC 内存拷贝开销
+const MAX_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
+
+/// 从文件当前偏移精确读取最多 `max_bytes` 字节，避免 `read_to_end` 额外触发一次 EOF read 系统调用
+fn read_chunk(file: &mut File, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+    let mut buffer = vec![0u8; max_bytes];
+    let mut total_read = 0;
+
+    while total_read < max_bytes {
+        match file.read(&mut buffer[total_read..]) {
+            Ok(0) => break,
+            Ok(n) => total_read += n,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+
+    buffer.truncate(total_read);
+    Ok(buffer)
+}
+
+/// 处理 stream:// 协议的流式媒体请求，支持 HTTP Range（206 Partial Content）分片、禁用磁盘二次缓存和 CORS
 pub fn handle_stream_request(
     request: Request<Vec<u8>>,
 ) -> Result<Response<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
@@ -23,11 +44,11 @@ pub fn handle_stream_request(
             .header(ACCESS_CONTROL_ALLOW_METHODS, "GET, HEAD, OPTIONS")
             .header(
                 ACCESS_CONTROL_ALLOW_HEADERS,
-                "Range, Content-Type, Origin, Accept, If-None-Match",
+                "Range, Content-Type, Origin, Accept",
             )
             .header(
                 ACCESS_CONTROL_EXPOSE_HEADERS,
-                "Content-Range, Content-Length, Accept-Ranges, ETag, Cache-Control",
+                "Content-Range, Content-Length, Accept-Ranges, Cache-Control",
             )
             .header(ACCESS_CONTROL_MAX_AGE, "86400")
             .body(Vec::new())?);
@@ -46,37 +67,29 @@ pub fn handle_stream_request(
     #[cfg(not(target_os = "windows"))]
     let file_path = PathBuf::from(format!("/{}", clean_path));
 
-    if !file_path.exists() || !file_path.is_file() {
+    // 直接打开文件并复用句柄查询元数据，避免 exists() + is_file() + metadata() 三次重复 stat 系统调用
+    let mut file = match File::open(&file_path) {
+        Ok(f) => f,
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            return Ok(Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(CONTENT_TYPE, "text/plain")
+                .body(format!("File not found: {}", file_path.display()).into_bytes())?);
+        }
+        Err(err) => return Err(Box::new(err)),
+    };
+
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Ok(Response::builder()
             .status(StatusCode::NOT_FOUND)
             .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(CONTENT_TYPE, "text/plain")
-            .body(format!("File not found: {}", file_path.display()).into_bytes())?);
+            .body(format!("Not a file: {}", file_path.display()).into_bytes())?);
     }
 
-    let mut file = File::open(&file_path)?;
-    let metadata = file.metadata()?;
     let total_len = metadata.len();
-
-    let modified_secs = metadata
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let etag = format!("\"{:x}-{:x}\"", total_len, modified_secs);
-
-    // 处理 If-None-Match 协商缓存
-    if let Some(if_none_match) = request.headers().get(IF_NONE_MATCH) {
-        if if_none_match.to_str().unwrap_or("").trim() == etag {
-            return Ok(Response::builder()
-                .status(StatusCode::NOT_MODIFIED)
-                .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .header(ETAG, etag)
-                .header(CACHE_CONTROL, "no-cache")
-                .body(Vec::new())?);
-        }
-    }
 
     let ext = file_path
         .extension()
@@ -106,21 +119,21 @@ pub fn handle_stream_request(
         _ => "application/octet-stream",
     };
 
+    // 使用 Cache-Control: no-store 禁止 WebView 将本地大视频分片二次落盘写入系统盘 HTTP 磁盘缓存
     let response_builder = Response::builder()
         .header(CONTENT_TYPE, mime_type)
         .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(ACCESS_CONTROL_ALLOW_METHODS, "GET, HEAD, OPTIONS")
         .header(
             ACCESS_CONTROL_ALLOW_HEADERS,
-            "Range, Content-Type, Origin, Accept, If-None-Match",
+            "Range, Content-Type, Origin, Accept",
         )
         .header(
             ACCESS_CONTROL_EXPOSE_HEADERS,
-            "Content-Range, Content-Length, Accept-Ranges, ETag, Cache-Control",
+            "Content-Range, Content-Length, Accept-Ranges, Cache-Control",
         )
         .header(ACCEPT_RANGES, "bytes")
-        .header(ETAG, &etag)
-        .header(CACHE_CONTROL, "no-cache");
+        .header(CACHE_CONTROL, "no-store");
 
     // 处理 HEAD 请求
     if request.method() == Method::HEAD {
@@ -136,8 +149,6 @@ pub fn handle_stream_request(
         if let Ok(ranges) = HttpRange::parse(range_str, total_len) {
             if let Some(first_range) = ranges.first() {
                 let start = first_range.start;
-                // 单次请求默认最大读取 2MB，大幅降低 IPC 序列化与内存复制延迟，保证 seek 秒开
-                const MAX_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
                 let length = first_range.length.min(MAX_CHUNK_SIZE);
                 let end = start
                     .saturating_add(length)
@@ -151,16 +162,21 @@ pub fn handle_stream_request(
 
                 if total_len > 0 && start < total_len {
                     file.seek(SeekFrom::Start(start))?;
-                    let mut buffer = Vec::with_capacity(bytes_to_read as usize);
-                    (&mut file).take(bytes_to_read).read_to_end(&mut buffer)?;
+                    let buffer = read_chunk(&mut file, bytes_to_read as usize)?;
+                    let actual_len = buffer.len() as u64;
+                    let actual_end = if actual_len == 0 {
+                        start
+                    } else {
+                        start + actual_len - 1
+                    };
 
                     return Ok(response_builder
                         .status(StatusCode::PARTIAL_CONTENT)
                         .header(
                             CONTENT_RANGE,
-                            format!("bytes {}-{}/{}", start, end, total_len),
+                            format!("bytes {}-{}/{}", start, actual_end, total_len),
                         )
-                        .header(CONTENT_LENGTH, bytes_to_read)
+                        .header(CONTENT_LENGTH, actual_len)
                         .body(buffer)?);
                 }
             }
@@ -173,28 +189,28 @@ pub fn handle_stream_request(
             .body(Vec::new())?);
     }
 
-    // 无 Range 头部时的默认请求（如首段嗅探或小文件）
-    const INITIAL_CHUNK_MAX: u64 = 2 * 1024 * 1024;
-    let bytes_to_read = total_len.min(INITIAL_CHUNK_MAX);
-    let mut buffer = Vec::with_capacity(bytes_to_read as usize);
-    if bytes_to_read > 0 {
-        file.seek(SeekFrom::Start(0))?;
-        (&mut file).take(bytes_to_read).read_to_end(&mut buffer)?;
-    }
+    // 无 Range 头部时的默认请求（保护大文件不 OOM，最多返回前 2MB）
+    let bytes_to_read = total_len.min(MAX_CHUNK_SIZE);
+    let buffer = if bytes_to_read > 0 {
+        read_chunk(&mut file, bytes_to_read as usize)?
+    } else {
+        Vec::new()
+    };
+    let actual_len = buffer.len() as u64;
 
-    if bytes_to_read < total_len {
+    if actual_len < total_len && actual_len > 0 {
         Ok(response_builder
             .status(StatusCode::PARTIAL_CONTENT)
             .header(
                 CONTENT_RANGE,
-                format!("bytes 0-{}/{}", bytes_to_read - 1, total_len),
+                format!("bytes 0-{}/{}", actual_len - 1, total_len),
             )
-            .header(CONTENT_LENGTH, bytes_to_read)
+            .header(CONTENT_LENGTH, actual_len)
             .body(buffer)?)
     } else {
         Ok(response_builder
             .status(StatusCode::OK)
-            .header(CONTENT_LENGTH, total_len)
+            .header(CONTENT_LENGTH, actual_len)
             .body(buffer)?)
     }
 }

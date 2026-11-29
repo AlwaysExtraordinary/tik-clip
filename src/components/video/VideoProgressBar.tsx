@@ -16,6 +16,8 @@ interface VideoProgressBarProps {
   clipDuration?: number;
   /** 视频源 URL，传入后启用悬停缩略图预览 */
   videoUrl?: string | null;
+  /** 稳定的视频缓存标识（优先传 videoId） */
+  videoCacheKey?: string;
 }
 
 export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
@@ -25,6 +27,7 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
   startTimeOffset = 0,
   clipDuration,
   videoUrl,
+  videoCacheKey,
 }) => {
   const barRef = useRef<HTMLDivElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -183,10 +186,11 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
         />
       </div>
 
-      {/* 悬停缩略图预览（首次悬停后保持离屏解码器存活，避免频繁卸载重建） */}
+      {/* 悬停缩略图预览（离屏解码器跨显隐周期复用，避免频繁重载） */}
       {videoUrl && hasHovered && (
         <VideoProgressThumbnail
           videoUrl={videoUrl}
+          cacheKey={videoCacheKey}
           hoverTime={thumbnailAbsoluteTime}
           position={hoverPosition ?? 0}
           containerWidth={containerWidth}

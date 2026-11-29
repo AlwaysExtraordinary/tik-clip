@@ -66,6 +66,8 @@ import alertCircle from '@iconify-icons/lucide/alert-circle';
 import alertTriangle from '@iconify-icons/lucide/alert-triangle';
 import shieldAlert from '@iconify-icons/lucide/shield-alert';
 import refreshCw from '@iconify-icons/lucide/refresh-cw';
+import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
+import gripVertical from '@iconify-icons/lucide/grip-vertical';
 import languages from '@iconify-icons/lucide/languages';
 import sun from '@iconify-icons/lucide/sun';
 import moon from '@iconify-icons/lucide/moon';
@@ -150,6 +152,8 @@ export function setupIcons(): void {
     'lucide:alert-triangle': alertTriangle,
     'lucide:shield-alert': shieldAlert,
     'lucide:refresh-cw': refreshCw,
+    'lucide:rotate-ccw': rotateCcw,
+    'lucide:grip-vertical': gripVertical,
     'lucide:languages': languages,
     'lucide:sun': sun,
     'lucide:moon': moon,

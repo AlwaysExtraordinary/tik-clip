@@ -6,7 +6,11 @@
     "settings": "設定",
     "collapseSidebar": "サイドバーを折りたたむ",
     "expandSidebar": "サイドバーを展開",
-    "toggleSidebar": "サイドバーを切り替え"
+    "toggleSidebar": "サイドバーを切り替え",
+    "navigation": "メインナビゲーション",
+    "reorderHint": "マウスドラッグまたは Alt + 矢印キーで並び替えできます",
+    "reordered": "{{label}} を {{total}} 件中 {{position}} 番目に移動しました",
+    "reorderCancelled": "{{label}} の並び替えをキャンセルしました"
   },
   "settings": {
     "title": "設定",
@@ -30,7 +34,13 @@
     "singlePageCover": "ビデオページで単一ページ表紙を表示",
     "singlePageCoverDesc": "オンにすると正面の単一ページ表紙のみを表示します（デフォルトは全体表示）",
     "coverflowPreview": "カバーフロープレビュー表示",
-    "coverflowPreviewDesc": "カバーフローでカバーをクリックして拡大プレビュー"
+    "coverflowPreviewDesc": "カバーフローでカバーをクリックして拡大プレビュー",
+    "sidebarTabs": "サイドバーナビゲーション",
+    "sidebarTabsDesc": "ハンドルをドラッグして並び替え、スイッチで表示・非表示を切り替え",
+    "resetDefault": "デフォルトに戻す",
+    "dragToReorderTab": "ドラッグして「{{label}}」を並び替え",
+    "toggleTabVisibility": "サイドバーの「{{label}}」の表示を切り替え",
+    "sidebarTabsMinOneHint": "少なくとも1つのナビゲーションタブを表示する必要があります"
   },
   "languages": {
     "zh": "简体中文",
@@ -199,6 +209,7 @@
     "tryOtherActor": "他の俳優を選択するか「すべて」を選択してください"
   },
   "common": {
+    "back": "戻る",
     "cancel": "キャンセル",
     "confirm": "確認",
     "delete": "削除",

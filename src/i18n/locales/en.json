@@ -6,7 +6,11 @@
     "settings": "Settings",
     "collapseSidebar": "Collapse Sidebar",
     "expandSidebar": "Expand Sidebar",
-    "toggleSidebar": "Toggle Sidebar"
+    "toggleSidebar": "Toggle Sidebar",
+    "navigation": "Main navigation",
+    "reorderHint": "Drag with mouse or press Alt plus arrow keys to reorder",
+    "reordered": "{{label}} moved to position {{position}} of {{total}}",
+    "reorderCancelled": "Reordering {{label}} cancelled"
   },
   "settings": {
     "title": "Settings",
@@ -30,7 +34,13 @@
     "singlePageCover": "Display Front Cover on Videos Page",
     "singlePageCoverDesc": "Show only the front single-page cover, full cover by default",
     "coverflowPreview": "Coverflow Preview",
-    "coverflowPreviewDesc": "Click cover in coverflow to zoom in and preview"
+    "coverflowPreviewDesc": "Click cover in coverflow to zoom in and preview",
+    "sidebarTabs": "Sidebar Navigation",
+    "sidebarTabsDesc": "Drag the handle to reorder tabs and toggle switches to show or hide them",
+    "resetDefault": "Reset",
+    "dragToReorderTab": "Drag to reorder {{label}}",
+    "toggleTabVisibility": "Toggle visibility of {{label}} in sidebar",
+    "sidebarTabsMinOneHint": "Keep at least one navigation tab visible"
   },
   "languages": {
     "zh": "简体中文",
@@ -199,6 +209,7 @@
     "tryOtherActor": "Try selecting another actor or choose All"
   },
   "common": {
+    "back": "Back",
     "cancel": "Cancel",
     "confirm": "Confirm",
     "delete": "Delete",
