@@ -382,7 +382,7 @@ ${commitSummary}`;
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.3,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 4096,
       },
     }),
   });
@@ -393,9 +393,16 @@ ${commitSummary}`;
   }
 
   const data = await response.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const candidate = data?.candidates?.[0];
+  const text = candidate?.content?.parts
+    ?.filter((p) => !p?.thought)
+    .map((p) => p?.text || '')
+    .join('')
+    .trim();
   if (!text) {
-    throw new Error('Gemini API 未返回有效文本内容');
+    throw new Error(
+      `Gemini API 未返回有效文本内容 (finishReason=${candidate?.finishReason || 'unknown'})`
+    );
   }
 
   return text
@@ -429,18 +436,23 @@ async function callOpenAI(apiKey, commitSummary, tagName) {
 提交记录：
 ${commitSummary}`;
 
+  const isDeepSeek =
+    baseUrl.toLowerCase().includes('deepseek.com') || model.toLowerCase().startsWith('deepseek');
+  const payload = {
+    model,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.3,
+    max_tokens: 4096,
+    ...(isDeepSeek ? { thinking: { type: 'disabled' } } : {}),
+  };
+
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.3,
-      max_tokens: 1024,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
@@ -449,9 +461,13 @@ ${commitSummary}`;
   }
 
   const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content;
+  const choice = data?.choices?.[0];
+  const text = choice?.message?.content?.trim();
   if (!text) {
-    throw new Error('OpenAI API 未返回有效文本内容');
+    const hasReasoning = Boolean(choice?.message?.reasoning_content);
+    throw new Error(
+      `OpenAI API 未返回有效文本内容 (finish_reason=${choice?.finish_reason || 'unknown'}, has_reasoning=${hasReasoning})`
+    );
   }
 
   return text
