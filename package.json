@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "tauri:icon:macos": "bash scripts/build-macos-icon.sh"
   },
   "dependencies": {
     "@heroui/react": "^3.2.4",
