@@ -24,7 +24,7 @@
   </p>
 
   <br />
-  <img src="./docs/images/clips-feed.jpg" alt="TikClip 沉浸式片段流" width="100%" />
+  <img src="./docs/images/clips-feed.png" alt="TikClip 沉浸式片段流" width="100%" />
 </div>
 
 <br />
