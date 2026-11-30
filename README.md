@@ -10,9 +10,7 @@
   <p><strong>把本地珍藏视频，刷出沉浸式短视频流与 3D 影碟墙体验</strong></p>
 
   <p>
-    <a href="https://github.com/AlwaysExtraordinary/tik-clip/releases">
-      <img src="https://img.shields.io/github/v/release/AlwaysExtraordinary/tik-clip?style=flat-square&color=18181b&label=Release" alt="Latest Release" />
-    </a>
+    <a href="https://github.com/AlwaysExtraordinary/tik-clip/releases"><img src="https://img.shields.io/github/v/release/AlwaysExtraordinary/tik-clip?style=flat-square&color=18181b&label=Release" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Web-2563eb?style=flat-square" alt="Platform" />
     <img src="https://img.shields.io/badge/Language-%E4%B8%AD%E6%96%87%20%7C%20EN%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E-059669?style=flat-square" alt="Languages" />
     <img src="https://img.shields.io/badge/Privacy-100%25%20Local-7c3aed?style=flat-square" alt="100% Local" />
