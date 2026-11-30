@@ -62,6 +62,16 @@ const getInitialSinglePageCover = (): boolean => {
   }
 };
 
+// 从 localStorage 读取初始片段随机播放模式开关状态
+const getInitialClipsRandomVideoMode = (): boolean => {
+  try {
+    const saved = localStorage.getItem('tik_clip_clips_random_video_mode');
+    return saved !== null ? saved === 'true' : false;
+  } catch {
+    return false;
+  }
+};
+
 const getInitialStartupPage = (): StartupPage => {
   try {
     const saved = localStorage.getItem('tik_clip_startup_page');
@@ -119,6 +129,7 @@ interface SettingsState {
   showCoverflowPreview: boolean; //是否开启封面流展示预览
   coverflowLoopScroll: boolean; //是否开启封面流循环滚动
   showSinglePageCover: boolean; //视频页是否显示正面单页封面
+  clipsRandomVideoMode: boolean; //是否开启片段随机播放模式
 
   setTheme: (theme: ThemeMode) => void;
   setLanguage: (language: SupportedLanguage) => void;
@@ -135,6 +146,8 @@ interface SettingsState {
   toggleCoverflowLoopScroll: () => void;
   setShowSinglePageCover: (show: boolean) => void;
   toggleShowSinglePageCover: () => void;
+  setClipsRandomVideoMode: (enabled: boolean) => void;
+  toggleClipsRandomVideoMode: () => void;
   initTheme: () => Promise<void>;
   initLanguage: () => Promise<void>;
   initStartupPage: () => Promise<void>;
@@ -153,6 +166,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   showCoverflowPreview: getInitialCoverflowPreview(),
   coverflowLoopScroll: getInitialCoverflowLoopScroll(),
   showSinglePageCover: getInitialSinglePageCover(),
+  clipsRandomVideoMode: getInitialClipsRandomVideoMode(),
 
   setTheme: (theme) => {
     set({ theme });
@@ -306,6 +320,29 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         // 忽略存储错误
       }
       return { showSinglePageCover: next };
+    }),
+  /**
+   * 设置片段随机播放模式开关并持久化至 localStorage
+   * @param enabled 是否开启片段随机播放模式
+   */
+  setClipsRandomVideoMode: (enabled) => {
+    try {
+      localStorage.setItem('tik_clip_clips_random_video_mode', String(enabled));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ clipsRandomVideoMode: enabled });
+  },
+  // 切换片段随机播放模式开关
+  toggleClipsRandomVideoMode: () =>
+    set((state) => {
+      const next = !state.clipsRandomVideoMode;
+      try {
+        localStorage.setItem('tik_clip_clips_random_video_mode', String(next));
+      } catch {
+        // 忽略存储错误
+      }
+      return { clipsRandomVideoMode: next };
     }),
   initTheme: async () => {
     try {

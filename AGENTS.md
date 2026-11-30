@@ -24,7 +24,7 @@ src/
 │   ├── coverflow/        # 3D 封面流组件 (CoverflowCanvas, CoverflowNavbar, MovieInfoPanel, ControlButtons)
 │   │   └── three/        # 3D 引擎内核 (coverflowScene 调度器, cardManager 卡片池, bookTransitionManager 动画过渡, bookCanvasGenerators 贴图生成)
 │   ├── layout/           # 布局框架 (MainLayout, Sidebar)
-│   └── settings/         # 设置弹窗与分类模块 (SettingsModal, GeneralSettings, PlaybackSettings, CoverflowSettings)
+│   └── settings/         # 设置弹窗与分类模块 (SettingsModal, GeneralSettings, ClipsSettings, PlaybackSettings, CoverflowSettings)
 ├── services/             # 核心服务层
 │   ├── fileSystem/       # 跨端文件系统适配器 (Web API / Tauri Plugin 双端抽象、scanUtils 增量比对与自身写入抑制)
 │   ├── videoScanner.ts   # 本地视频/缩略图扫描
@@ -66,8 +66,9 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
    - 详情聚焦模式下具备屏幕可用空间自适应居中与体量补偿算法，窗口缩放时封面始终精准对齐右侧可用区域正中且保持比例饱满。
    - 详情聚焦（Detail）模式下支持封面翻开展开停留（宽屏 180° 翻开、窄屏底部惯性滑出）与 3D 实体光盘拟真交互。
    - 支持「循环滚动封面」开关偏好：开启后列表模式以统一视觉速度缓慢无缝循环滚动（封面数量较少时自动扩展视口外回绕周期，避免画面内闪现），鼠标悬浮在封面上时平滑暂停，移开后恢复滚动。
-7. **片段流洗牌与已看完重看机制**：
-   - 采用单一批次确定性洗牌算法，当前轮次中已看过的片段不重复出现。
+7. **片段流洗牌、随机影片模式与刷新重看机制**：
+   - 采用单一批次确定性洗牌算法，当前轮次中已看过的片段/影片不重复出现，全部播放完后显示「已看完当前片段列表」提示卡片并支持一键刷新重看。
+   - 设置弹窗「片段」标签页（`ClipsSettings`）提供「开启片段随机播放模式」开关：开启后片段流不再读取已编辑片段，而是直接从已有影片中随机挑选并从随机进度开始播放。
    - 切换或修改筛选条件（类别、演员、标签）时，自动以新筛选集重新构建队列并重置已观看状态。
 8. **设置弹窗响应式布局与侧边栏导航管理**：
    - 设置弹窗（`SettingsModal`）在宽屏（`>= sm`）下采用固定最大高度（`min(580px, 100%)`）的左右分栏布局，各设置页高度统一，窗口变矮时自适应缩小并在紧贴弹窗右边缘的滚动容器内滑动；在窄屏（`< sm`）下全屏展示并按一级分类菜单与二级详情页分层级导航（Tauri 桌面端自动避让顶部 `TitleBar`）。

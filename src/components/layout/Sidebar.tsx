@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useSidebarStore } from '@/stores/sidebarStore';
+import { useClipsFeedStore } from '@/stores/clipsFeedStore';
 import { getVisibleSidebarTabs, SIDEBAR_TAB_MAP } from '@/utils/constants';
 import { cn } from '@/utils/cn';
 import brandIconLight from '@/assets/svg/tik-clip-text-dark.svg';
@@ -12,8 +13,12 @@ import { isTauri } from '@/services/fileSystem';
 
 export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { setIsSettingsOpen, sidebarTabOrder, hiddenSidebarTabs } = useSettingsStore();
   const { isOpen, isMobile, closeSidebar } = useSidebarStore();
+  const requestReshuffle = useClipsFeedStore((s) => s.requestReshuffle);
+  const [refreshSpinCount, setRefreshSpinCount] = useState(0);
 
   const visibleTabs = useMemo(
     () => getVisibleSidebarTabs(sidebarTabOrder, hiddenSidebarTabs),
@@ -22,6 +27,24 @@ export const Sidebar: React.FC = () => {
 
   // 移动端点击导航后自动收起抽屉
   const handleNavClick = () => {
+    if (isMobile) {
+      closeSidebar();
+    }
+  };
+
+  /**
+   * 点击片段标签页右侧刷新图标：清空已播放记录并重新洗牌播放
+   * 仅由刷新按钮本身触发，点击标签页其他区域不会触发
+   * @param e 鼠标点击事件
+   */
+  const handleRefreshClips = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    requestReshuffle();
+    setRefreshSpinCount((count) => count + 1);
+    if (location.pathname !== '/clips') {
+      navigate('/clips');
+    }
     if (isMobile) {
       closeSidebar();
     }
@@ -69,6 +92,31 @@ export const Sidebar: React.FC = () => {
         <nav aria-label={t('nav.navigation')} className="flex flex-col items-center gap-3 w-full">
           {visibleTabs.map((tabId) => {
             const tab = SIDEBAR_TAB_MAP[tabId];
+            const clipsRefreshAction =
+              tab.id === '/clips' ? (
+                <button
+                  type="button"
+                  onClick={handleRefreshClips}
+                  aria-label={t('clipsFeed.refreshAndReshuffle')}
+                  title={t('clipsFeed.refreshAndReshuffle')}
+                  className={cn(
+                    'absolute right-1.5 top-1/2 -translate-y-1/2 z-10',
+                    'inline-flex size-6 items-center justify-center rounded-md',
+                    'text-foreground-muted hover:text-foreground hover:bg-foreground/10 active:scale-90',
+                    'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto',
+                    'focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
+                    'transition-[opacity,background-color,color,scale] duration-150 cursor-pointer'
+                  )}
+                >
+                  <Icon
+                    icon="lucide:refresh-cw"
+                    className="size-3.5 transition-transform duration-300 ease-out"
+                    style={{ transform: `rotate(${refreshSpinCount * 360}deg)` }}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : undefined;
+
             return (
               <NavTab
                 key={tab.id}
@@ -76,6 +124,7 @@ export const Sidebar: React.FC = () => {
                 icon={tab.icon}
                 text={t(tab.labelKey)}
                 onClick={handleNavClick}
+                action={clipsRefreshAction}
               />
             );
           })}
@@ -106,6 +155,7 @@ interface NavTabProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
   iconClassName?: string;
   className?: string;
   text?: string;
+  action?: React.ReactNode;
   onClick?: () => void;
 }
 
@@ -116,27 +166,32 @@ const NavTab: React.FC<NavTabProps> = ({
   iconClassName = 'size-4',
   className,
   text,
+  action,
   children,
   onClick,
   ...props
 }) => {
   return (
-    <NavLink
-      to={to}
-      onClick={onClick}
-      className={({ isActive }) =>
-        cn(
-          'w-full py-2 px-3 rounded-lg flex items-center justify-start gap-1.5 text-sm font-medium text-center transition-colors duration-200 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-          isActive
-            ? 'bg-surface-active text-foreground font-bold shadow-md'
-            : 'bg-surface/80 text-foreground-muted hover:bg-surface hover:text-foreground',
-          className
-        )
-      }
-      {...props}
-    >
-      {icon && <Icon icon={icon} className={iconClassName} aria-hidden="true" />}
-      {text ? <span className="shrink-0">{text}</span> : children}
-    </NavLink>
+    <div className="group relative w-full">
+      <NavLink
+        to={to}
+        onClick={onClick}
+        className={({ isActive }) =>
+          cn(
+            'w-full py-2 px-3 rounded-lg flex items-center justify-start gap-1.5 text-sm font-medium text-center transition-colors duration-200 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+            action && 'pr-9',
+            isActive
+              ? 'bg-surface-active text-foreground font-bold shadow-md'
+              : 'bg-surface/80 text-foreground-muted group-hover:bg-surface group-hover:text-foreground',
+            className
+          )
+        }
+        {...props}
+      >
+        {icon && <Icon icon={icon} className={iconClassName} aria-hidden="true" />}
+        {text ? <span className="shrink-0 truncate">{text}</span> : children}
+      </NavLink>
+      {action}
+    </div>
   );
 };
