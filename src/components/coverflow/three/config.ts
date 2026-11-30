@@ -34,6 +34,9 @@ export const SCROLL_CONFIG = {
   dragFactor: 350, // 鼠标/触摸拖拽滚动阻尼系数 (数值越大拖拽位移越平缓)
   friction: 0.88, // 列表惯性滚动摩擦阻力 (数值越接近 1 滑行越远)
   followSpeed: 0.1, // 列表目标滚动位置的平滑追随速度
+  autoScrollWorldSpeed: 0.75, // 循环滚动自动推进速度 (世界坐标单位/秒，各视图模式下视觉速度一致)
+  autoScrollEaseOutRate: 5.0, // 鼠标悬停时自动滚动的缓出减速阻尼率 (值越小滑行停靠越柔和)
+  autoScrollEaseInRate: 5.0, // 鼠标移开后自动滚动的缓入加速阻尼率
 } as const;
 
 /** 聚焦与详情模式滚轮切卡阈值 */

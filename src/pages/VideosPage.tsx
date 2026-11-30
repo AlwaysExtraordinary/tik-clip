@@ -7,7 +7,7 @@ import { VideoThumbnail } from '@/components/video/VideoThumbnail';
 import { EmptyState } from '@/components/video/EmptyState';
 import { useDirectory } from '@/hooks/useDirectory';
 import { Icon } from '@iconify/react';
-import { Dropdown, Modal, useOverlayState, SearchField } from '@heroui/react';
+import { CloseButton, Dropdown, Modal, useOverlayState, SearchField } from '@heroui/react';
 import { FilterSelect } from '@/components/general/FilterSelect';
 import { hideVideoInDataJson, isTauri, openPathInOs } from '@/services/fileSystem/index';
 import { ConfirmModal } from '@/components/general/ConfirmModal';
@@ -60,6 +60,17 @@ export const VideosPage: React.FC = () => {
   const setSelectedActor = useCallback((act: string | null) => {
     setSelectedActorState(!act || act === 'all' ? null : act);
   }, []);
+
+  // 清除筛选条件（重置类别与演员筛选，保留搜索词与排序方式）
+  const clearFilters = useCallback(() => {
+    setSelectedCategoryState(null);
+    setSelectedActorState(null);
+  }, []);
+
+  // 是否存在生效中的筛选条件
+  const hasActiveFilters = Boolean(
+    (selectedCategory && selectedCategory !== 'all') || (selectedActor && selectedActor !== 'all')
+  );
 
   // 重置筛选与搜索条件
   const resetFilters = useCallback(() => {
@@ -341,6 +352,17 @@ export const VideosPage: React.FC = () => {
             ariaLabel={t('videos.sortBy')}
             shrinkPoint="md"
           />
+
+          {/* 清除筛选按钮 */}
+          {hasActiveFilters && (
+            <CloseButton
+              onPress={clearFilters}
+              aria-label={t('common.clearFilters')}
+              className="rounded-full text-foreground-muted hover:text-foreground"
+            >
+              <Icon icon="lucide:x" className="size-3.5 m-0" aria-hidden="true" />
+            </CloseButton>
+          )}
         </div>
 
         {/* 右侧搜索框 */}

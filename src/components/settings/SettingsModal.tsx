@@ -88,16 +88,37 @@ export const SettingsModal: React.FC = () => {
         >
           <Modal.Dialog className="w-full h-full max-w-none max-h-full rounded-none border-0 shadow-none p-0 bg-surface text-foreground flex flex-col overflow-hidden sm:max-w-[740px] sm:h-[min(580px,100%)] sm:rounded-3xl sm:border sm:border-border sm:shadow-floating">
             {isCompact ? (
-              /* 窄屏 (<sm)：全屏分层级视图 */
-              mobileView === 'menu' ? (
-                <div className="flex flex-col flex-1 min-h-0">
-                  <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-border/60 shrink-0">
-                    <Modal.Heading className="text-lg font-semibold text-foreground">
+              /* 窄屏 (<sm)：全屏分层级视图，共用固定高度顶栏确保右上角关闭按钮位置完全一致 */
+              <div className="flex flex-col flex-1 min-h-0">
+                <div
+                  className={cn(
+                    'flex items-center justify-between gap-2 h-14 pr-4 border-b border-border/60 shrink-0',
+                    mobileView === 'menu' ? 'pl-5' : 'pl-3'
+                  )}
+                >
+                  {mobileView === 'menu' ? (
+                    <Modal.Heading className="text-lg font-semibold text-foreground truncate">
                       {t('settings.title')}
                     </Modal.Heading>
-                    <Modal.CloseTrigger className="static shrink-0" />
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setMobileView('menu')}
+                        aria-label={t('common.back')}
+                        className="size-8 rounded-full flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer shrink-0"
+                      >
+                        <Icon icon="lucide:arrow-left" className="size-4.5" aria-hidden="true" />
+                      </button>
+                      <Modal.Heading className="text-base font-semibold text-foreground truncate">
+                        {activeTabMeta.label}
+                      </Modal.Heading>
+                    </div>
+                  )}
+                  <Modal.CloseTrigger className="static shrink-0" />
+                </div>
 
+                {mobileView === 'menu' ? (
                   <nav
                     aria-label={t('settings.title')}
                     className="scrollbar flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3"
@@ -127,31 +148,12 @@ export const SettingsModal: React.FC = () => {
                       ))}
                     </div>
                   </nav>
-                </div>
-              ) : (
-                <div className="flex flex-col flex-1 min-h-0">
-                  <div className="flex items-center justify-between gap-2 px-3 pt-4 pb-3 border-b border-border/60 shrink-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => setMobileView('menu')}
-                        aria-label={t('common.back')}
-                        className="size-8 rounded-full flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer shrink-0"
-                      >
-                        <Icon icon="lucide:arrow-left" className="size-4.5" aria-hidden="true" />
-                      </button>
-                      <Modal.Heading className="text-base font-semibold text-foreground truncate">
-                        {activeTabMeta.label}
-                      </Modal.Heading>
-                    </div>
-                    <Modal.CloseTrigger className="static shrink-0" />
-                  </div>
-
+                ) : (
                   <div className="scrollbar flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4">
                     {renderTabContent(activeTab)}
                   </div>
-                </div>
-              )
+                )}
+              </div>
             ) : (
               /* 宽屏 (>=sm)：左侧分类导航 + 右侧统一高度可滚动内容区 */
               <Tabs

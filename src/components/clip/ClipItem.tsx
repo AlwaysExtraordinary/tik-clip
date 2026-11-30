@@ -20,7 +20,7 @@ export const ClipItem: React.FC<ClipItemProps> = ({ clip, isEditing, onStartEdit
     <div
       className={`group flex items-center justify-between px-3.5 py-2.5 rounded-2xl border border-border/60 transition-all duration-150 ${
         isEditing
-          ? 'bg-accent text-background'
+          ? 'bg-accent text-accent-foreground'
           : 'bg-background text-foreground hover:border-foreground/20 hover:bg-surface-hover'
       }`}
     >
@@ -28,7 +28,7 @@ export const ClipItem: React.FC<ClipItemProps> = ({ clip, isEditing, onStartEdit
       <div className="flex flex-col gap-1 min-w-0 flex-1 mr-2">
         <button
           className={`text-xs font-medium tracking-tight flex items-center gap-1.5 transition-opacity cursor-pointer ${
-            isEditing ? 'text-background' : 'text-foreground'
+            isEditing ? 'text-accent-foreground' : 'text-foreground'
           }`}
         >
           <Icon icon="lucide:play-circle" className="size-3.5 opacity-60 shrink-0" />
@@ -57,7 +57,7 @@ export const ClipItem: React.FC<ClipItemProps> = ({ clip, isEditing, onStartEdit
                 key={tag}
                 className={`text-[10px] px-1.5 py-0.5 rounded-md font-medium leading-none ${
                   isEditing
-                    ? 'bg-background/20 text-background'
+                    ? 'bg-accent-foreground/20 text-accent-foreground'
                     : 'bg-surface text-foreground-muted'
                 }`}
               >
@@ -77,7 +77,7 @@ export const ClipItem: React.FC<ClipItemProps> = ({ clip, isEditing, onStartEdit
           title={t('clipItem.editClip')}
           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
             isEditing
-              ? 'text-background/80 hover:text-background hover:bg-background/20'
+              ? 'text-accent-foreground/80 hover:text-accent-foreground hover:bg-accent-foreground/20'
               : 'text-foreground-muted hover:text-foreground hover:bg-surface-active'
           }`}
         >
@@ -91,7 +91,7 @@ export const ClipItem: React.FC<ClipItemProps> = ({ clip, isEditing, onStartEdit
           title={t('clipItem.deleteClip')}
           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
             isEditing
-              ? 'text-background/80 hover:text-danger hover:bg-background/20'
+              ? 'text-accent-foreground/80 hover:text-danger hover:bg-accent-foreground/20'
               : 'text-foreground-muted hover:text-danger hover:bg-danger/10'
           }`}
         >
