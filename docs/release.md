@@ -90,13 +90,21 @@ git push origin v0.1.1
    - **Value**: 你的 Gemini API 密钥
 4. （可选）如需更换模型，可添加 Secret 或环境变量 `AI_MODEL`（默认为 `gemini-2.5-flash`）。
 
-#### 备选方案：OpenAI / DeepSeek / 通义千问等兼容模型
+#### 备选方案一：DeepSeek
 
 在 GitHub Secrets 中配置：
 
-- `OPENAI_API_KEY` 或 `AI_API_KEY`：API 密钥
-- `AI_BASE_URL`：API 基础地址（如 DeepSeek 为 `https://api.deepseek.com/v1`）
-- `AI_MODEL`：模型名称（如 `deepseek-chat` 或 `gpt-4o-mini`）
+- `AI_API_KEY`（或 `OPENAI_API_KEY`）：DeepSeek API 密钥
+- `AI_BASE_URL`：`https://api.deepseek.com`
+- `AI_MODEL`：`deepseek-flash`（推荐）或 `deepseek-v4-pro`
+
+#### 备选方案二：OpenAI 及其他兼容模型（如通义千问等）
+
+在 GitHub Secrets 中配置：
+
+- `OPENAI_API_KEY`：OpenAI API 密钥（使用其他兼容服务商时也可配置 `AI_API_KEY`）
+- `AI_BASE_URL`：（可选）API 基础地址，使用 OpenAI 官方时可留空（默认 `https://api.openai.com/v1`）；使用其他兼容服务商时填写对应地址
+- `AI_MODEL`：（可选）模型名称，默认为 `gpt-4o-mini`
 
 ---
 
