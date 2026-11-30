@@ -9,6 +9,7 @@ interface CoverflowCanvasProps {
   onPlayVideo?: (videoId: string) => void;
   onCoverOpenChange?: (isOpen: boolean) => void;
   showPreview?: boolean;
+  loopScroll?: boolean;
   viewMode?: ViewMode;
   className?: string;
 }
@@ -24,6 +25,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
   onPlayVideo,
   onCoverOpenChange,
   showPreview,
+  loopScroll,
   viewMode,
   className = '',
 }) => {
@@ -37,6 +39,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
   const onPlayVideoRef = useRef(onPlayVideo);
   const onCoverOpenChangeRef = useRef(onCoverOpenChange);
   const showPreviewRef = useRef(showPreview);
+  const loopScrollRef = useRef(loopScroll);
   const viewModeRef = useRef(viewMode);
 
   useEffect(() => {
@@ -46,6 +49,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
     onPlayVideoRef.current = onPlayVideo;
     onCoverOpenChangeRef.current = onCoverOpenChange;
     showPreviewRef.current = showPreview;
+    loopScrollRef.current = loopScroll;
     viewModeRef.current = viewMode;
   });
 
@@ -54,6 +58,12 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
       sceneRef.current.setShowPreview(showPreview);
     }
   }, [showPreview]);
+
+  useEffect(() => {
+    if (sceneRef.current && loopScroll !== undefined) {
+      sceneRef.current.setLoopScroll(loopScroll);
+    }
+  }, [loopScroll]);
 
   useEffect(() => {
     if (sceneRef.current && viewMode) {
@@ -83,6 +93,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
 
     if (showPreviewRef.current !== undefined) {
       scene.setShowPreview(showPreviewRef.current);
+    }
+
+    if (loopScrollRef.current !== undefined) {
+      scene.setLoopScroll(loopScrollRef.current);
     }
 
     if (viewModeRef.current) {

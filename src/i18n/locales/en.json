@@ -35,6 +35,8 @@
     "singlePageCoverDesc": "Show only the front single-page cover, full cover by default",
     "coverflowPreview": "Coverflow Preview",
     "coverflowPreviewDesc": "Click cover in coverflow to zoom in and preview",
+    "coverflowLoopScroll": "Loop Scroll Covers",
+    "coverflowLoopScrollDesc": "Slowly scroll covers in a continuous loop; pauses when hovering a cover",
     "sidebarTabs": "Sidebar Navigation",
     "sidebarTabsDesc": "Drag the handle to reorder tabs and toggle switches to show or hide them",
     "resetDefault": "Reset",
@@ -215,6 +217,7 @@
     "delete": "Delete",
     "save": "Save",
     "loading": "Loading...",
-    "more": "More"
+    "more": "More",
+    "clearFilters": "Clear filters"
   }
 }

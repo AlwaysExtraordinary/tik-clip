@@ -39,7 +39,7 @@ const getInitialViewMode = (): ViewMode => {
 export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { theme, showCoverflowPreview } = useSettingsStore();
+  const { theme, showCoverflowPreview, coverflowLoopScroll } = useSettingsStore();
 
   const { directoryRef, directoryHandle, isScanning, hasDirectoryPermission } = useDirectory();
   const activeDirectory = useMemo(
@@ -494,6 +494,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
       <CoverflowCanvas
         viewMode={viewMode}
         showPreview={showCoverflowPreview}
+        loopScroll={coverflowLoopScroll}
         onSceneReady={(s) => setScene(s)}
         onMovieChange={(movie, index, total) => {
           setCurrentMovie(movie);

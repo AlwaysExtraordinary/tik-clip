@@ -43,6 +43,16 @@ const getInitialCoverflowPreview = (): boolean => {
   }
 };
 
+// 从 localStorage 读取初始封面流循环滚动开关状态
+const getInitialCoverflowLoopScroll = (): boolean => {
+  try {
+    const saved = localStorage.getItem('tik_clip_coverflow_loop_scroll');
+    return saved !== null ? saved === 'true' : false;
+  } catch {
+    return false;
+  }
+};
+
 const getInitialSinglePageCover = (): boolean => {
   try {
     const saved = localStorage.getItem('tik_clip_single_page_cover');
@@ -107,6 +117,7 @@ interface SettingsState {
   isSettingsOpen: boolean; //设置侧边栏是否打开
   showThumbnailPreview: boolean; //是否显示进度条缩略图
   showCoverflowPreview: boolean; //是否开启封面流展示预览
+  coverflowLoopScroll: boolean; //是否开启封面流循环滚动
   showSinglePageCover: boolean; //视频页是否显示正面单页封面
 
   setTheme: (theme: ThemeMode) => void;
@@ -120,6 +131,8 @@ interface SettingsState {
   toggleShowThumbnailPreview: () => void;
   setShowCoverflowPreview: (show: boolean) => void;
   toggleShowCoverflowPreview: () => void;
+  setCoverflowLoopScroll: (enabled: boolean) => void;
+  toggleCoverflowLoopScroll: () => void;
   setShowSinglePageCover: (show: boolean) => void;
   toggleShowSinglePageCover: () => void;
   initTheme: () => Promise<void>;
@@ -138,6 +151,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   isSettingsOpen: false,
   showThumbnailPreview: getInitialThumbnailPreview(),
   showCoverflowPreview: getInitialCoverflowPreview(),
+  coverflowLoopScroll: getInitialCoverflowLoopScroll(),
   showSinglePageCover: getInitialSinglePageCover(),
 
   setTheme: (theme) => {
@@ -256,6 +270,24 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         // 忽略存储错误
       }
       return { showCoverflowPreview: next };
+    }),
+  setCoverflowLoopScroll: (enabled) => {
+    try {
+      localStorage.setItem('tik_clip_coverflow_loop_scroll', String(enabled));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ coverflowLoopScroll: enabled });
+  },
+  toggleCoverflowLoopScroll: () =>
+    set((state) => {
+      const next = !state.coverflowLoopScroll;
+      try {
+        localStorage.setItem('tik_clip_coverflow_loop_scroll', String(next));
+      } catch {
+        // 忽略存储错误
+      }
+      return { coverflowLoopScroll: next };
     }),
   setShowSinglePageCover: (show) => {
     try {

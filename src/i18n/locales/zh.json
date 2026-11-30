@@ -35,6 +35,8 @@
     "singlePageCoverDesc": "开启后封面图仅显示正面单页封面，默认显示完整封面",
     "coverflowPreview": "封面流展示预览",
     "coverflowPreviewDesc": "封面流点击放大预览封面",
+    "coverflowLoopScroll": "循环滚动封面",
+    "coverflowLoopScrollDesc": "开启后封面流中的封面缓慢循环滚动，鼠标悬浮时停止",
     "sidebarTabs": "侧边栏导航",
     "sidebarTabsDesc": "拖动左侧手柄调整顺序，切换开关控制显示与隐藏",
     "resetDefault": "恢复默认",
@@ -215,6 +217,7 @@
     "delete": "删除",
     "save": "保存",
     "loading": "加载中...",
-    "more": "更多"
+    "more": "更多",
+    "clearFilters": "清除筛选"
   }
 }

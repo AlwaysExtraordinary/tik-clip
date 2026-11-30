@@ -13,6 +13,8 @@ import { EmptyState } from '@/components/video/EmptyState';
 import { useClipsFeedStore } from '@/stores/clipsFeedStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { FilterSelect } from '@/components/general/FilterSelect';
+import { CloseButton } from '@heroui/react';
+import { Icon } from '@iconify/react';
 
 export const ClipsPage: React.FC = () => {
   const { t } = useTranslation();
@@ -313,6 +315,13 @@ export const ClipsPage: React.FC = () => {
   // 当前筛选条件唯一组合键
   const currentFilterKey = `${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`;
 
+  // 是否存在生效中的筛选条件
+  const hasActiveFilters = Boolean(
+    (selectedCategory && selectedCategory !== 'all') ||
+      (selectedActor && selectedActor !== 'all') ||
+      (selectedTag && selectedTag !== 'all')
+  );
+
   // 已同步到洗牌队列的筛选条件组合键及队列版本号（避免筛选切换首帧以旧队列挂载播放器容器）
   const [syncedFilterKey, setSyncedFilterKey] = useState(currentFilterKey);
   const [queueVersion, setQueueVersion] = useState(0);
@@ -578,6 +587,17 @@ export const ClipsPage: React.FC = () => {
               ariaLabel={t('clipsFeed.filterByTag')}
               isShowDefautText={false}
             />
+          )}
+
+          {/* 清除筛选按钮 */}
+          {hasActiveFilters && (
+            <CloseButton
+              onPress={resetFilters}
+              aria-label={t('common.clearFilters')}
+              className="rounded-full text-foreground-muted hover:text-foreground"
+            >
+              <Icon icon="lucide:x" className="size-3.5 m-0" aria-hidden="true" />
+            </CloseButton>
           )}
         </div>
       </div>
