@@ -27,8 +27,11 @@
     "themeSystem": "System",
     "done": "Done",
     "tabGeneral": "General",
+    "tabClips": "Clips",
     "tabPlayback": "Playback",
     "tabCoverflow": "Coverflow",
+    "clipsRandomMode": "Random Clip Playback Mode",
+    "clipsRandomModeDesc": "Pick random videos from your library and start from random timestamps instead of edited clips",
     "thumbnailPreview": "Progress Bar Thumbnails",
     "thumbnailPreviewDesc": "Show thumbnail preview when hovering the progress bar",
     "singlePageCover": "Display Front Cover on Videos Page",
@@ -115,7 +118,8 @@
     "skipToNext": "Skip to Next Clip",
     "allWatchedTitle": "Finished Watching Current Clips",
     "allWatchedDesc": "Click refresh to re-watch",
-    "refreshAndRewatch": "Refresh & Re-watch"
+    "refreshAndRewatch": "Refresh & Re-watch",
+    "refreshAndReshuffle": "Clear watch history and reshuffle"
   },
   "clipPanel": {
     "addClips": "Add Clips",

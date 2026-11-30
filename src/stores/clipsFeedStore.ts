@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { ShuffleItem } from '@/types/clip';
 import { ShuffleQueue } from '@/services/shuffle';
 
+export type ClipsFeedMode = 'clips' | 'random-video';
+
 interface ClipsFeedState {
   shuffleQueue: ShuffleQueue;
   currentShuffleItem: ShuffleItem | null;
@@ -13,6 +15,12 @@ interface ClipsFeedState {
   selectedCategory: string | null;
   selectedActor: string | null;
   allItems: ShuffleItem[];
+  /** 当前队列数据对应的播放来源模式 */
+  feedMode: ClipsFeedMode | null;
+  /** 外部主动触发的重洗请求序号（如侧边栏刷新按钮） */
+  reshuffleRequestId: number;
+  /** 最近一次已被页面消费处理的重洗请求序号 */
+  handledReshuffleId: number;
 
   setCurrentShuffleItem: (item: ShuffleItem | null) => void;
   setCurrentVideoFile: (file: File | null) => void;
@@ -23,6 +31,9 @@ interface ClipsFeedState {
   setSelectedCategory: (category: string | null) => void;
   setSelectedActor: (actor: string | null) => void;
   setAllItems: (items: ShuffleItem[]) => void;
+  setFeedMode: (mode: ClipsFeedMode | null) => void;
+  requestReshuffle: () => void;
+  markReshuffleHandled: (id: number) => void;
   resetFilters: () => void;
   resetFeed: () => void;
 }
@@ -38,19 +49,32 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
   selectedCategory: null,
   selectedActor: null,
   allItems: [],
+  feedMode: null,
+  reshuffleRequestId: 0,
+  handledReshuffleId: 0,
 
   setCurrentShuffleItem: (currentShuffleItem) => set({ currentShuffleItem }),
   setCurrentVideoFile: (currentVideoFile) => set({ currentVideoFile }),
   setCurrentVideoSrc: (currentVideoSrc) => set({ currentVideoSrc }),
   setLastPlaybackTime: (lastPlaybackTime) => set({ lastPlaybackTime }),
   setFileError: (fileError) => set({ fileError }),
-  setSelectedTag: (tag) =>
-    set({ selectedTag: !tag || tag === 'all' ? null : tag }),
+  setSelectedTag: (tag) => set({ selectedTag: !tag || tag === 'all' ? null : tag }),
   setSelectedCategory: (category) =>
     set({ selectedCategory: !category || category === 'all' ? null : category }),
-  setSelectedActor: (actor) =>
-    set({ selectedActor: !actor || actor === 'all' ? null : actor }),
+  setSelectedActor: (actor) => set({ selectedActor: !actor || actor === 'all' ? null : actor }),
   setAllItems: (allItems) => set({ allItems }),
+  setFeedMode: (feedMode) => set({ feedMode }),
+  // 发起全局片段队列清空并重新洗牌请求
+  requestReshuffle: () =>
+    set((state) => ({
+      reshuffleRequestId: state.reshuffleRequestId + 1,
+    })),
+  /**
+   * 标记指定序号的重洗请求已处理完成
+   * @param id 已处理的请求序号
+   */
+  markReshuffleHandled: (id) =>
+    set((state) => (id > state.handledReshuffleId ? { handledReshuffleId: id } : state)),
   resetFilters: () =>
     set({
       selectedTag: null,
@@ -69,6 +93,7 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
         state.selectedCategory === null &&
         state.selectedActor === null &&
         state.allItems.length === 0 &&
+        state.feedMode === null &&
         state.shuffleQueue.totalCount === 0
       ) {
         return state;
@@ -84,6 +109,7 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
         selectedCategory: null,
         selectedActor: null,
         allItems: [],
+        feedMode: null,
       };
     }),
 }));

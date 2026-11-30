@@ -27,8 +27,11 @@
     "themeSystem": "跟随系统",
     "done": "完成",
     "tabGeneral": "通用",
+    "tabClips": "片段",
     "tabPlayback": "播放",
     "tabCoverflow": "封面流",
+    "clipsRandomMode": "开启片段随机播放模式",
+    "clipsRandomModeDesc": "开启后，片段流将直接从已有影片中随机挑选并从随机进度开始播放",
     "thumbnailPreview": "进度条显示缩略图",
     "thumbnailPreviewDesc": "鼠标悬停进度条时显示缩略图预览",
     "singlePageCover": "视频页显示单页封面",
@@ -115,7 +118,8 @@
     "skipToNext": "跳至下一个片段",
     "allWatchedTitle": "已看完当前片段列表",
     "allWatchedDesc": "点击刷新重看",
-    "refreshAndRewatch": "刷新重看"
+    "refreshAndRewatch": "刷新重看",
+    "refreshAndReshuffle": "清空已看记录并重新洗牌播放"
   },
   "clipPanel": {
     "addClips": "添加片段",

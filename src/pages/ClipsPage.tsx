@@ -10,11 +10,62 @@ import { useDirectory } from '@/hooks/useDirectory';
 import { ClipFeedContainer } from '@/components/clip/ClipFeedContainer';
 import { ClipTagList } from '@/components/clip/ClipTagList';
 import { EmptyState } from '@/components/video/EmptyState';
-import { useClipsFeedStore } from '@/stores/clipsFeedStore';
+import { useClipsFeedStore, ClipsFeedMode } from '@/stores/clipsFeedStore';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { FilterSelect } from '@/components/general/FilterSelect';
 import { CloseButton } from '@heroui/react';
 import { Icon } from '@iconify/react';
+
+/**
+ * 计算随机影片播放模式下的随机起始时间戳（秒）
+ * 为视频末尾预留少量余量，避免落点过于接近结尾导致瞬间播放完毕
+ * @param duration 视频总时长（秒）
+ * @returns 随机起始时间戳（秒）；若时长无效则返回 0
+ */
+function pickRandomStartTime(duration: number): number {
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return 0;
+  }
+  const tailMargin = Math.min(10, duration * 0.15);
+  const maxStart = Math.max(0, duration - tailMargin);
+  return maxStart > 0 ? Math.random() * maxStart : 0;
+}
+
+/**
+ * 将视频实体构造为随机影片播放模式下的虚拟片段项
+ * @param video 视频元数据对象
+ * @returns 携带随机起始进度的 ShuffleItem
+ */
+function createRandomVideoItem(video: Video): ShuffleItem {
+  const hasDuration = Number.isFinite(video.duration) && video.duration > 0;
+  const startTime = hasDuration ? pickRandomStartTime(video.duration) : 0;
+  const randomStartRatio = hasDuration ? undefined : Math.random() * 0.85;
+
+  return {
+    video,
+    isRandomVideo: true,
+    randomStartRatio,
+    clip: {
+      id: `random-video:${video.id}`,
+      videoId: video.id,
+      startTime,
+      endTime: hasDuration ? video.duration : 0,
+      tags: [],
+      createdAt: video.createdAt,
+      updatedAt: video.updatedAt,
+    },
+  };
+}
+
+/**
+ * 为列表中的随机影片项重新分配全新的随机播放进度
+ * @param items 当前片段/随机影片列表
+ * @returns 更新随机进度后的新列表
+ */
+function regenerateRandomItems(items: ShuffleItem[]): ShuffleItem[] {
+  return items.map((item) => (item.isRandomVideo ? createRandomVideoItem(item.video) : item));
+}
 
 export const ClipsPage: React.FC = () => {
   const { t } = useTranslation();
@@ -28,6 +79,9 @@ export const ClipsPage: React.FC = () => {
     [directoryRef, directoryHandle]
   );
 
+  const clipsRandomVideoMode = useSettingsStore((s) => s.clipsRandomVideoMode);
+  const currentFeedMode: ClipsFeedMode = clipsRandomVideoMode ? 'random-video' : 'clips';
+
   const shuffleQueue = useClipsFeedStore((s) => s.shuffleQueue);
   const currentShuffleItem = useClipsFeedStore((s) => s.currentShuffleItem);
   const fileError = useClipsFeedStore((s) => s.fileError);
@@ -35,6 +89,9 @@ export const ClipsPage: React.FC = () => {
   const selectedActor = useClipsFeedStore((s) => s.selectedActor);
   const selectedTag = useClipsFeedStore((s) => s.selectedTag);
   const allItems = useClipsFeedStore((s) => s.allItems);
+  const feedMode = useClipsFeedStore((s) => s.feedMode);
+  const reshuffleRequestId = useClipsFeedStore((s) => s.reshuffleRequestId);
+  const handledReshuffleId = useClipsFeedStore((s) => s.handledReshuffleId);
   const setCurrentShuffleItem = useClipsFeedStore((s) => s.setCurrentShuffleItem);
   const setLastPlaybackTime = useClipsFeedStore((s) => s.setLastPlaybackTime);
   const setFileError = useClipsFeedStore((s) => s.setFileError);
@@ -42,11 +99,17 @@ export const ClipsPage: React.FC = () => {
   const setSelectedActor = useClipsFeedStore((s) => s.setSelectedActor);
   const setSelectedTag = useClipsFeedStore((s) => s.setSelectedTag);
   const setAllItems = useClipsFeedStore((s) => s.setAllItems);
+  const setFeedMode = useClipsFeedStore((s) => s.setFeedMode);
+  const markReshuffleHandled = useClipsFeedStore((s) => s.markReshuffleHandled);
   const resetFilters = useClipsFeedStore((s) => s.resetFilters);
   const resetFeed = useClipsFeedStore((s) => s.resetFeed);
 
+  const isModeSynced = feedMode === currentFeedMode;
   const [totalVideoCount, setTotalVideoCount] = useState<number>(0);
-  const [isLoading, setIsLoading] = useState<boolean>(() => allItems.length === 0);
+  const [queueVersion, setQueueVersion] = useState<number>(0);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => allItems.length === 0 || feedMode !== currentFeedMode
+  );
 
   // 检查片段库中是否有任何类别、演员或标签（用于保持选择器结构稳定，防止组件闪烁消失）
   const hasAnyCategory = useMemo(() => {
@@ -216,7 +279,7 @@ export const ClipsPage: React.FC = () => {
     [activeDirectory]
   );
 
-  // 当目录变更或扫描完成时加载数据
+  // 当目录变更、扫描完成或播放模式切换时加载数据
   useEffect(() => {
     let active = true;
 
@@ -225,47 +288,97 @@ export const ClipsPage: React.FC = () => {
         return;
       }
 
-      if (useClipsFeedStore.getState().allItems.length === 0) {
+      const prevState = useClipsFeedStore.getState();
+      if (prevState.allItems.length === 0 || prevState.feedMode !== currentFeedMode) {
         setIsLoading(true);
       }
       try {
-        const [allClips, allVideos] = await Promise.all([getAllClips(), getAllVideos()]);
+        const [allClips, allVideos] = await Promise.all([
+          clipsRandomVideoMode ? Promise.resolve([]) : getAllClips(),
+          getAllVideos(),
+        ]);
         if (!active) return;
 
         setTotalVideoCount(allVideos.length);
 
-        if (allVideos.length === 0 || allClips.length === 0) {
+        const latestState = useClipsFeedStore.getState();
+        const isModeChange = latestState.feedMode !== currentFeedMode;
+        const isPendingReshuffle = latestState.reshuffleRequestId > latestState.handledReshuffleId;
+
+        if (allVideos.length === 0 || (!clipsRandomVideoMode && allClips.length === 0)) {
           setAllItems([]);
           resetFeed();
+          setFeedMode(currentFeedMode);
+          if (isPendingReshuffle) {
+            markReshuffleHandled(latestState.reshuffleRequestId);
+          }
           return;
         }
 
-        const videoMap = new Map<string, Video>();
-        allVideos.forEach((v) => videoMap.set(v.id, v));
+        let items: ShuffleItem[] = [];
+        if (clipsRandomVideoMode) {
+          // 同一随机模式下未主动重洗时，保留已有视频的随机进度，仅对新增视频生成随机进度
+          const existingItemMap = new Map<string, ShuffleItem>();
+          if (!isModeChange && !isPendingReshuffle) {
+            for (const prevItem of latestState.allItems) {
+              if (prevItem.isRandomVideo) {
+                existingItemMap.set(prevItem.video.id, prevItem);
+              }
+            }
+          }
 
-        const items: ShuffleItem[] = [];
-        for (const clip of allClips) {
-          const video = videoMap.get(clip.videoId);
-          if (video) {
-            items.push({ clip, video });
+          items = allVideos.map((video) => {
+            const existing = existingItemMap.get(video.id);
+            if (existing) {
+              return {
+                ...existing,
+                video,
+                clip: {
+                  ...existing.clip,
+                  endTime:
+                    Number.isFinite(video.duration) && video.duration > 0
+                      ? video.duration
+                      : existing.clip.endTime,
+                },
+              };
+            }
+            return createRandomVideoItem(video);
+          });
+        } else {
+          const videoMap = new Map<string, Video>();
+          allVideos.forEach((v) => videoMap.set(v.id, v));
+
+          for (const clip of allClips) {
+            const video = videoMap.get(clip.videoId);
+            if (video) {
+              items.push({ clip, video });
+            }
           }
         }
 
         if (items.length === 0) {
           setAllItems([]);
           resetFeed();
+          setFeedMode(currentFeedMode);
+          if (isPendingReshuffle) {
+            markReshuffleHandled(latestState.reshuffleRequestId);
+          }
           return;
         }
 
-        // 若当前未初始化洗牌队列或当前播放项为空，立即初始化队列，确保首次渲染时队列与播放项已就绪
-        const state = useClipsFeedStore.getState();
-        const currentItem = state.currentShuffleItem;
-        if (!currentItem || shuffleQueue.totalCount === 0) {
+        if (clipsRandomVideoMode && latestState.selectedTag) {
+          setSelectedTag(null);
+        }
+
+        // 若未初始化队列、播放模式发生切换或存在待消费的重洗请求，立即初始化/重洗队列
+        const currentItem = latestState.currentShuffleItem;
+        if (isModeChange || isPendingReshuffle || !currentItem || shuffleQueue.totalCount === 0) {
+          const effectiveTag = clipsRandomVideoMode ? null : latestState.selectedTag;
           const initialTargetItems = filterItems(
             items,
-            state.selectedTag,
-            state.selectedCategory,
-            state.selectedActor
+            effectiveTag,
+            latestState.selectedCategory,
+            latestState.selectedActor
           );
           if (initialTargetItems.length > 0) {
             shuffleQueue.setItems(initialTargetItems);
@@ -274,9 +387,19 @@ export const ClipsPage: React.FC = () => {
             if (first) {
               setLastPlaybackTime(first.clip.startTime);
             }
+          } else {
+            shuffleQueue.setItems([]);
+            setCurrentShuffleItem(null);
+            setLastPlaybackTime(null);
+          }
+          setFileError(null);
+          setQueueVersion((v) => v + 1);
+          if (isPendingReshuffle) {
+            markReshuffleHandled(latestState.reshuffleRequestId);
           }
         }
 
+        setFeedMode(currentFeedMode);
         setAllItems(items);
       } catch (err) {
         console.error('Error loading clips feed:', err);
@@ -301,30 +424,35 @@ export const ClipsPage: React.FC = () => {
     };
   }, [
     activeDirectory,
+    clipsRandomVideoMode,
+    currentFeedMode,
     filterItems,
     hasDirectoryPermission,
     isHandleRestoring,
     isScanning,
+    markReshuffleHandled,
     resetFeed,
     setAllItems,
     setCurrentShuffleItem,
+    setFeedMode,
+    setFileError,
     setLastPlaybackTime,
+    setSelectedTag,
     shuffleQueue,
   ]);
 
-  // 当前筛选条件唯一组合键
-  const currentFilterKey = `${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`;
+  // 当前播放模式与筛选条件唯一组合键
+  const currentFilterKey = `${currentFeedMode}-${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`;
 
   // 是否存在生效中的筛选条件
   const hasActiveFilters = Boolean(
     (selectedCategory && selectedCategory !== 'all') ||
-      (selectedActor && selectedActor !== 'all') ||
-      (selectedTag && selectedTag !== 'all')
+    (selectedActor && selectedActor !== 'all') ||
+    (selectedTag && selectedTag !== 'all')
   );
 
-  // 已同步到洗牌队列的筛选条件组合键及队列版本号（避免筛选切换首帧以旧队列挂载播放器容器）
+  // 已同步到洗牌队列的筛选条件组合键（避免筛选切换首帧以旧队列挂载播放器容器）
   const [syncedFilterKey, setSyncedFilterKey] = useState(currentFilterKey);
-  const [queueVersion, setQueueVersion] = useState(0);
   const isFilterSynced = syncedFilterKey === currentFilterKey;
 
   // 记录上一次完成数据与播放项同步的筛选条件组合键（仅在 Effect 中读写）
@@ -332,6 +460,10 @@ export const ClipsPage: React.FC = () => {
 
   // 当筛选目标片段列表发生变动时，自适应同步洗牌队列与当前播放项（paint 前完成同步避免旧队列闪烁）
   useLayoutEffect(() => {
+    if (feedMode !== currentFeedMode) {
+      return;
+    }
+
     if (allItems.length === 0) {
       setSyncedFilterKey(currentFilterKey);
       return;
@@ -356,12 +488,19 @@ export const ClipsPage: React.FC = () => {
     syncedFilterKeyRef.current = currentFilterKey;
 
     if (isFilterChange) {
-      // 切换筛选条件（包括从筛选恢复到默认）：清空所有已观看状态，全量重新洗牌并从第 0 项开始播放
-      shuffleQueue.setItems(targetItems);
+      // 切换筛选条件或播放模式：清空所有已观看状态，全量重新洗牌并从第 0 项开始播放
+      const nextTargetItems = clipsRandomVideoMode
+        ? regenerateRandomItems(targetItems)
+        : targetItems;
+      shuffleQueue.setItems(nextTargetItems);
       const first = shuffleQueue.current();
       setCurrentShuffleItem(first);
       if (first) {
         setLastPlaybackTime(first.clip.startTime);
+      }
+      if (clipsRandomVideoMode) {
+        const updatedMap = new Map(nextTargetItems.map((it) => [it.clip.id, it]));
+        setAllItems(allItems.map((it) => updatedMap.get(it.clip.id) ?? it));
       }
       setQueueVersion((v) => v + 1);
     } else {
@@ -381,8 +520,12 @@ export const ClipsPage: React.FC = () => {
     }
     setSyncedFilterKey(currentFilterKey);
   }, [
-    allItems.length,
+    allItems,
+    clipsRandomVideoMode,
+    currentFeedMode,
     currentFilterKey,
+    feedMode,
+    setAllItems,
     setCurrentShuffleItem,
     setFileError,
     setLastPlaybackTime,
@@ -420,14 +563,20 @@ export const ClipsPage: React.FC = () => {
    */
   const handleCurrentTimeChange = useCallback(
     (time: number) => {
-      const curStartTime = useClipsFeedStore.getState().currentShuffleItem?.clip.startTime ?? 0;
+      const currentItem = useClipsFeedStore.getState().currentShuffleItem;
+      if (currentItem?.isRandomVideo) {
+        setLastPlaybackTime(Math.max(0, time));
+        return;
+      }
+      const curStartTime = currentItem?.clip.startTime ?? 0;
       setLastPlaybackTime(Math.max(curStartTime, time));
     },
     [setLastPlaybackTime]
   );
 
   // 仅在目录、筛选条件切换或队列初始化时计算一次初始位置，避免播放或滚动过程中引起子组件重置
-  const hasReadyQueue = targetItems.length > 0 && shuffleQueue.totalCount > 0 && isFilterSynced;
+  const hasReadyQueue =
+    isModeSynced && targetItems.length > 0 && shuffleQueue.totalCount > 0 && isFilterSynced;
   const feedInitKey = `${activeDirectory?.name ?? ''}-${currentFilterKey}-${hasReadyQueue}-${queueVersion}`;
   const initialFeedPosition = useMemo(() => {
     if (!hasReadyQueue) {
@@ -439,16 +588,32 @@ export const ClipsPage: React.FC = () => {
       index: shuffleQueue.currentIndexValue,
       time:
         state.lastPlaybackTime !== null && item
-          ? Math.max(item.clip.startTime, state.lastPlaybackTime)
+          ? item.isRandomVideo
+            ? state.lastPlaybackTime
+            : Math.max(item.clip.startTime, state.lastPlaybackTime)
           : (item?.clip.startTime ?? 0),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedInitKey]);
 
-  // 刷新重看当前筛选条件下的片段列表（保持已有筛选条件不变，全量重新洗牌）
+  // 刷新重看当前筛选条件下的片段列表（保持已有筛选条件不变，清空已播放记录并全量重新洗牌；随机模式下同时刷新随机进度）
   const handleRefreshAndRewatch = useCallback(() => {
     if (targetItems.length === 0) return;
-    shuffleQueue.setItems(targetItems);
+
+    let nextTargetItems = targetItems;
+    if (clipsRandomVideoMode) {
+      const refreshedAllItems = regenerateRandomItems(allItems);
+      setAllItems(refreshedAllItems);
+      nextTargetItems = filterItems(
+        refreshedAllItems,
+        selectedTag,
+        selectedCategory,
+        selectedActor
+      );
+    }
+
+    if (nextTargetItems.length === 0) return;
+    shuffleQueue.setItems(nextTargetItems);
     const first = shuffleQueue.current();
     setCurrentShuffleItem(first);
     if (first) {
@@ -456,7 +621,45 @@ export const ClipsPage: React.FC = () => {
     }
     setFileError(null);
     setQueueVersion((v) => v + 1);
-  }, [shuffleQueue, targetItems, setCurrentShuffleItem, setLastPlaybackTime, setFileError]);
+  }, [
+    allItems,
+    clipsRandomVideoMode,
+    filterItems,
+    selectedActor,
+    selectedCategory,
+    selectedTag,
+    setAllItems,
+    setCurrentShuffleItem,
+    setFileError,
+    setLastPlaybackTime,
+    shuffleQueue,
+    targetItems,
+  ]);
+
+  // 响应侧边栏片段标签页刷新图标触发的重洗请求（原始片段模式与随机片段模式均生效）
+  useLayoutEffect(() => {
+    if (reshuffleRequestId <= handledReshuffleId) return;
+    if (feedMode !== currentFeedMode) return;
+
+    if (allItems.length === 0) {
+      if (!isLoading) {
+        markReshuffleHandled(reshuffleRequestId);
+      }
+      return;
+    }
+
+    handleRefreshAndRewatch();
+    markReshuffleHandled(reshuffleRequestId);
+  }, [
+    allItems.length,
+    currentFeedMode,
+    feedMode,
+    handleRefreshAndRewatch,
+    handledReshuffleId,
+    isLoading,
+    markReshuffleHandled,
+    reshuffleRequestId,
+  ]);
 
   /**
    * 当前播放项变更时同步
@@ -505,8 +708,8 @@ export const ClipsPage: React.FC = () => {
     return <EmptyState type="scanning" />;
   }
 
-  // 数据加载中状态
-  if (isLoading) {
+  // 数据加载中或播放模式切换同步中状态
+  if (isLoading || !isModeSynced) {
     return <EmptyState type="loading" />;
   }
 
@@ -612,7 +815,7 @@ export const ClipsPage: React.FC = () => {
           />
         ) : hasReadyQueue ? (
           <ClipFeedContainer
-            key={`${activeDirectory.name}-${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`}
+            key={`${activeDirectory.name}-${currentFeedMode}-${selectedTag || 'all'}-${selectedCategory || 'all'}-${selectedActor || 'all'}`}
             shuffleQueue={shuffleQueue}
             queueVersion={queueVersion}
             loadMediaSource={loadVideoSource}
@@ -622,8 +825,15 @@ export const ClipsPage: React.FC = () => {
             onCurrentClipChange={handleCurrentClipChange}
             onRefresh={handleRefreshAndRewatch}
             onGoToVideoDetail={(item, time) => {
-              usePlayerStore.getState().setEditingClip(item.clip);
               const latestTime = useClipsFeedStore.getState().lastPlaybackTime;
+              if (item.isRandomVideo) {
+                usePlayerStore.getState().setEditingClip(null);
+                const targetTime =
+                  typeof time === 'number' ? time : (latestTime ?? item.clip.startTime);
+                navigate(`/videos/${item.video.id}`, { state: { initialTime: targetTime } });
+                return;
+              }
+              usePlayerStore.getState().setEditingClip(item.clip);
               const targetTime =
                 typeof time === 'number'
                   ? Math.max(item.clip.startTime, time)

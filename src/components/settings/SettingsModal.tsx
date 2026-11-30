@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { isTauri } from '@/services/fileSystem';
 import { cn } from '@/utils/cn';
 import { GeneralSettings } from './GeneralSettings';
+import { ClipsSettings } from './ClipsSettings';
 import { PlaybackSettings } from './PlaybackSettings';
 import { CoverflowSettings } from './CoverflowSettings';
 import { SettingCategory, SettingTabItem } from './types';
@@ -53,6 +54,7 @@ export const SettingsModal: React.FC = () => {
 
   const settingTabs: SettingTabItem[] = [
     { id: 'general', label: t('settings.tabGeneral'), icon: 'lucide:settings' },
+    { id: 'clips', label: t('settings.tabClips'), icon: 'lucide:zap' },
     { id: 'playback', label: t('settings.tabPlayback'), icon: 'lucide:square-play' },
     { id: 'coverflow', label: t('settings.tabCoverflow'), icon: 'lucide:gallery-horizontal-end' },
   ];
@@ -65,6 +67,8 @@ export const SettingsModal: React.FC = () => {
     switch (category) {
       case 'general':
         return <GeneralSettings />;
+      case 'clips':
+        return <ClipsSettings />;
       case 'playback':
         return <PlaybackSettings />;
       case 'coverflow':

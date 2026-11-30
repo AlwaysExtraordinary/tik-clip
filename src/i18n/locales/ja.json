@@ -27,8 +27,11 @@
     "themeSystem": "システム",
     "done": "完了",
     "tabGeneral": "一般",
+    "tabClips": "クリップ",
     "tabPlayback": "再生",
     "tabCoverflow": "カバース",
+    "clipsRandomMode": "クリップランダム再生モード",
+    "clipsRandomModeDesc": "オンにすると、作成済みクリップではなく動画ライブラリからランダムに動画と再生位置を選んで再生します",
     "thumbnailPreview": "プログレスバーでサムネイル表示",
     "thumbnailPreviewDesc": "プログレスバーのホバー時にサムネイルを表示",
     "singlePageCover": "ビデオページで単一ページ表紙を表示",
@@ -115,7 +118,8 @@
     "skipToNext": "次のクリップへスキップ",
     "allWatchedTitle": "現在のクリップリストをすべて視聴しました",
     "allWatchedDesc": "再読み込みしてもう一度視聴できます",
-    "refreshAndRewatch": "再読み込みして視聴"
+    "refreshAndRewatch": "再読み込みして視聴",
+    "refreshAndReshuffle": "視聴履歴をクリアして再シャッフル"
   },
   "clipPanel": {
     "addClips": "クリップを追加",

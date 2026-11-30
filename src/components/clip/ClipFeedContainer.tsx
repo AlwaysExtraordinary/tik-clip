@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { ShuffleItem } from '@/types/clip';
 import { ShuffleQueue } from '@/services/shuffle';
 import { VideoPlayer } from '@/components/video/VideoPlayer';
@@ -173,9 +173,9 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     }
   }, [onCurrentClipChange, shuffleQueue, shuffleQueue.totalCount]);
 
-  // 当外部全量重洗队列（如刷新重看或异常兜底重建）时，将视口与索引同步回首项
+  // 当外部全量重洗队列（如刷新重看、侧边栏刷新或异常兜底重建）时，paint 前将视口与索引同步回首项
   const prevQueueVersionRef = useRef(queueVersion);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prevQueueVersionRef.current === queueVersion) {
       return;
     }
@@ -630,10 +630,22 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
         const isNearCurrent = Math.abs(index - currentIndex) <= 1;
         const mediaSource = mediaMap[item.video.id];
         const isActive = index === currentIndex;
+        const isRandomVideo = Boolean(item.isRandomVideo);
+        const playerInitialTime = isRandomVideo
+          ? item.randomStartRatio !== undefined
+            ? index === initialIndex && initialTime !== undefined && initialTime > 0
+              ? initialTime
+              : undefined
+            : index === initialIndex && initialTime !== undefined
+              ? initialTime
+              : item.clip.startTime
+          : index === initialIndex
+            ? initialTime
+            : undefined;
 
         return (
           <div
-            key={`${item.clip.id}-${index}`}
+            key={`${item.clip.id}-${index}-${queueVersion}`}
             style={{
               scrollSnapAlign: 'start',
               scrollSnapStop: 'always',
@@ -642,12 +654,13 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
           >
             {isNearCurrent ? (
               <VideoPlayer
-                key={item.clip.id}
+                key={`${item.clip.id}-${queueVersion}`}
                 src={mediaSource?.src}
                 videoCacheKey={item.video.id}
-                startTime={item.clip.startTime}
-                endTime={item.clip.endTime}
-                initialTime={index === initialIndex ? initialTime : undefined}
+                startTime={isRandomVideo ? undefined : item.clip.startTime}
+                endTime={isRandomVideo ? undefined : item.clip.endTime}
+                initialTime={playerInitialTime}
+                randomStartRatio={isRandomVideo ? item.randomStartRatio : undefined}
                 onCurrentTimeChange={isActive ? onCurrentTimeChange : undefined}
                 onNext={triggerNext}
                 onPrevious={triggerPrevious}

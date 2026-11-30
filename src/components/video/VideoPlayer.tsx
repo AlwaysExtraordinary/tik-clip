@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import { VideoControls } from '@/components/video/VideoControls';
 import { releaseThumbnailVideoByUrl } from '@/services/progressThumbnailCache';
@@ -37,6 +37,8 @@ interface VideoPlayerProps {
   startTime?: number;
   endTime?: number;
   initialTime?: number;
+  /** 随机影片模式下的初始进度比例（0~1），当 initialTime 未指定且元数据就绪后按真实时长计算起点 */
+  randomStartRatio?: number;
   onPrevious?: () => void;
   onNext?: () => void;
   onClipEnded?: () => void;
@@ -68,6 +70,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   startTime,
   endTime,
   initialTime,
+  randomStartRatio,
   onPrevious,
   onNext,
   onClipEnded,
@@ -97,6 +100,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [isInitialSeekDone, setIsInitialSeekDone] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  // 播放状态与生命周期同步引用（用于取消在途 play Promise 及防止自动播放覆盖用户暂停）
+  const isPlayingRef = useRef(isPlaying);
+  const isPreloadingRef = useRef(isPreloading);
+  const isExitingRef = useRef(isExiting);
+  const userPausedRef = useRef(false);
+  const playRequestIdRef = useRef(0);
+
+  useLayoutEffect(() => {
+    isPlayingRef.current = isPlaying;
+    isPreloadingRef.current = isPreloading;
+    isExitingRef.current = isExiting;
+  }, [isPlaying, isPreloading, isExiting]);
+
   // 播放时阻止系统休眠 / 屏幕常亮（预加载时不阻止休眠）
   useWakeLock(isPlaying && !isPreloading);
   const [currentTime, setCurrentTime] = useState(0);
@@ -176,10 +192,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     panOffsetRef.current = panOffset;
   }, [panOffset]);
 
-  // 切换视频或更新视频源时重置平移偏移量、结束标记与初始定位状态
+  // 切换视频或更新视频源时重置平移偏移量、结束标记、暂停意图与初始定位状态
   useEffect(() => {
     setPanOffset({ x: 0, y: 0 });
     clipEndedNotifiedRef.current = false;
+    userPausedRef.current = false;
+    playRequestIdRef.current += 1;
+    setIsPlaying(false);
     setIsInitialSeekDone(false);
   }, [videoUrl, startTime, endTime]);
 
@@ -447,18 +466,47 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
   }, [clearHideTimer]);
 
-  // 尝试触发播放，若浏览器拦截有声自动播放则降级静音并同步 Store 状态
+  // 尝试触发播放，携带请求序号以防止在途 play() 在用户暂停或切走后反向恢复播放
   const attemptPlay = useCallback(
     (video: HTMLVideoElement) => {
+      const requestId = ++playRequestIdRef.current;
+
+      // 校验当前播放请求是否已被用户暂停或预加载/退出状态取消
+      const enforcePauseIfCancelled = (): boolean => {
+        if (
+          playRequestIdRef.current !== requestId ||
+          userPausedRef.current ||
+          isPreloadingRef.current ||
+          isExitingRef.current
+        ) {
+          video.pause();
+          setIsPlaying(false);
+          return true;
+        }
+        return false;
+      };
+
       const playPromise = video.play();
       if (playPromise !== undefined) {
-        playPromise.catch((err) => {
-          if (err && (err.name === 'NotAllowedError' || err.name === 'NotSupportedError')) {
-            video.muted = true;
-            setIsMuted(true);
-            video.play().catch(() => {});
-          }
-        });
+        playPromise
+          .then(() => {
+            enforcePauseIfCancelled();
+          })
+          .catch((err) => {
+            if (enforcePauseIfCancelled()) return;
+            if (err && (err.name === 'NotAllowedError' || err.name === 'NotSupportedError')) {
+              video.muted = true;
+              setIsMuted(true);
+              const retryPromise = video.play();
+              if (retryPromise !== undefined) {
+                retryPromise
+                  .then(() => {
+                    enforcePauseIfCancelled();
+                  })
+                  .catch(() => {});
+              }
+            }
+          });
       }
     },
     [setIsMuted]
@@ -469,19 +517,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const video = videoRef.current;
     if (!video) return;
 
-    if (video.paused) {
-      clipEndedNotifiedRef.current = false;
-      // 若处于起始时间之前，先校准到起始时间
-      if (isClipMode && startTime !== undefined && video.currentTime < startTime) {
-        video.currentTime = startTime;
-      } else if (isClipMode && endTime !== undefined && video.currentTime >= endTime - 0.05) {
-        // 若已到达片段末尾，播放前先跳回片段开头
-        video.currentTime = startTime || 0;
-      }
-      attemptPlay(video);
-    } else {
+    if (!video.paused || isPlayingRef.current) {
+      userPausedRef.current = true;
+      playRequestIdRef.current += 1;
       video.pause();
+      setIsPlaying(false);
+      return;
     }
+
+    userPausedRef.current = false;
+    clipEndedNotifiedRef.current = false;
+    // 若处于起始时间之前，先校准到起始时间
+    if (isClipMode && startTime !== undefined && video.currentTime < startTime) {
+      video.currentTime = startTime;
+    } else if (isClipMode && endTime !== undefined && video.currentTime >= endTime - 0.05) {
+      // 若已到达片段末尾，播放前先跳回片段开头
+      video.currentTime = startTime || 0;
+    }
+    attemptPlay(video);
   }, [isClipMode, startTime, endTime, attemptPlay]);
 
   /**
@@ -642,6 +695,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     wasPausedBeforeFastForwardRef.current = video.paused;
     video.playbackRate = FAST_FORWARD_RATE;
     if (video.paused) {
+      userPausedRef.current = false;
       if (isClipMode && endTime !== undefined && video.currentTime >= endTime - 0.05) {
         video.currentTime = startTime || 0;
       }
@@ -656,7 +710,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     video.playbackRate = 1;
     if (wasPausedBeforeFastForwardRef.current) {
+      userPausedRef.current = true;
+      playRequestIdRef.current += 1;
       video.pause();
+      setIsPlaying(false);
     }
     setIsFastForwarding(false);
   }, []);
@@ -690,6 +747,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // 同步 preloading 与播放状态：仅当处于激活状态（!isPreloading && !isExiting）时播放，非激活时强制暂停
   const prevPreloadingRef = useRef(isPreloading);
   useEffect(() => {
+    const wasPreloading = prevPreloadingRef.current;
+    prevPreloadingRef.current = isPreloading;
+
+    if (isPreloading || isExiting) {
+      playRequestIdRef.current += 1;
+      userPausedRef.current = false;
+    }
+
     const video = videoRef.current;
     if (!video) return;
 
@@ -698,8 +763,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setIsPlaying(false);
       setIsFastForwarding(false);
       video.playbackRate = 1;
-    } else if (prevPreloadingRef.current && !isPreloading) {
-      // 从预载切为主播放时启动播放（若元数据已就绪则立刻校准时间并播放，否则等待 loadedmetadata）
+    } else if (wasPreloading && !isPreloading) {
+      // 从预载切为主播放时启动播放（若元数据已就绪且用户未主动暂停则立刻校准时间并播放，否则等待 loadedmetadata）
       if (video.readyState >= 1) {
         clipEndedNotifiedRef.current = false;
         if (
@@ -718,10 +783,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           setCurrentTime(target);
         }
         onCurrentTimeChange?.(video.currentTime);
-        attemptPlay(video);
+        if (!userPausedRef.current) {
+          attemptPlay(video);
+        }
       }
     }
-    prevPreloadingRef.current = isPreloading;
   }, [
     isPreloading,
     isExiting,
@@ -850,20 +916,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onCurrentTimeChange?.(targetTime);
       }
     } else if (initialTime !== undefined && initialTime > 0) {
-      video.currentTime = initialTime;
-      setCurrentTime(initialTime);
+      const clamped =
+        video.duration > 0 ? Math.min(initialTime, Math.max(0, video.duration - 0.1)) : initialTime;
+      video.currentTime = clamped;
+      setCurrentTime(clamped);
       if (!isPreloading) {
-        onCurrentTimeChange?.(initialTime);
+        onCurrentTimeChange?.(clamped);
       }
+    } else if (randomStartRatio !== undefined && video.duration > 0) {
+      const tailMargin = Math.min(10, video.duration * 0.15);
+      const targetTime = Math.max(0, video.duration - tailMargin) * randomStartRatio;
+      const seekTarget =
+        isPreloading && targetTime === 0 && video.duration > 0.1 ? 0.001 : targetTime;
+      video.currentTime = seekTarget;
+      setCurrentTime(targetTime);
+      if (!isPreloading) {
+        onCurrentTimeChange?.(targetTime);
+      }
+    } else if (isPreloading && video.duration > 0.1) {
+      video.currentTime = 0.001;
     }
 
     setIsInitialSeekDone(true);
 
-    // 非预加载状态下自动播放，预加载状态下确保暂停在起始位置
-    if (!isPreloading && !isExiting) {
+    // 非预加载且用户未主动暂停时自动播放，否则确保暂停在起始位置
+    if (!isPreloading && !isExiting && !userPausedRef.current) {
       attemptPlay(video);
     } else {
+      playRequestIdRef.current += 1;
       video.pause();
+      setIsPlaying(false);
     }
   };
 
@@ -952,9 +1034,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     [onRevealInExplorer, onGoToVideoDetail, toggleClipPanel]
   );
 
-  // 分级预加载策略：非激活预载项及尚未完成起点 seek 的非零起点片段仅预读元数据，避免从文件头浪费磁盘 I/O
+  // 分级预加载策略：非激活预载项及尚未完成起点 seek 的非零起点片段/随机进度影片仅预读元数据，避免从文件头浪费磁盘 I/O
+  const hasNonZeroInitialTarget =
+    (isClipMode && (startTime ?? 0) > 0) ||
+    (!isClipMode && ((initialTime ?? 0) > 0 || randomStartRatio !== undefined));
   const effectivePreload: 'auto' | 'metadata' =
-    isPreloading || isExiting || (isClipMode && (startTime ?? 0) > 0 && !isInitialSeekDone)
+    isPreloading || isExiting || (hasNonZeroInitialTarget && !isInitialSeekDone)
       ? 'metadata'
       : 'auto';
 
@@ -991,7 +1076,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onLoadedMetadata={handleLoadedMetadata}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleVideoEnded}
-            onPlay={() => setIsPlaying(true)}
+            onPlay={() => {
+              if (userPausedRef.current || isPreloadingRef.current || isExitingRef.current) {
+                videoRef.current?.pause();
+                setIsPlaying(false);
+                return;
+              }
+              setIsPlaying(true);
+            }}
             onPause={() => setIsPlaying(false)}
             onError={(e) => {
               console.error('Video element playback error:', e.currentTarget.error, videoUrl);
@@ -1052,6 +1144,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 @xl:p-4"
         onMouseEnter={handleControlsMouseEnter}
+        onMouseMove={handleControlsMouseEnter}
+        onPointerDown={handleControlsMouseEnter}
         onMouseLeave={handleControlsMouseLeave}
       >
         {isControlsMounted && (
