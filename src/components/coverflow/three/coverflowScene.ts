@@ -19,6 +19,7 @@ import {
   THEME_CONFIG,
   WHEEL_CONFIG,
 } from './config';
+import { getFrameLerpFactor } from './mathUtils';
 import { BookOpenTransitionOptions, CardMesh, ThemeMode, TransitionDirection } from './types';
 
 // 导出供外部组件引用的选项接口与卡片类型
@@ -81,6 +82,8 @@ export class CoverflowScene {
   private isDragging = false;
   private startX = 0;
   private dragStartScroll = 0;
+  private listDragDistance = 0;
+  private activePointerId: number | null = null;
   private isPointerOnCanvas = false;
   private isHoveringCover = false;
   private lastPointerClientX = 0;
@@ -93,9 +96,19 @@ export class CoverflowScene {
   private zoomDragStartRotX = 0;
   private zoomDragDistance = 0;
 
+  // 鼠标滚轮与触控板分流状态
   private wheelAccumulator = 0;
   private lastWheelTime = 0;
   private lastWheelStepTime = 0;
+  private lastWheelEventTime = 0;
+  private wheelGestureAxis: 'x' | 'y' | null = null;
+  private lastTrackpadScrollTime = 0;
+  private trackpadStepAccumulator = 0;
+  private lastTrackpadStepTime = 0;
+  private lastTrackpadStepTriggerTime = 0;
+  private trackpadStepLocked = false;
+  private trackpadStepDirection = 0;
+  private trackpadMinTailDelta = Infinity;
 
   // 动画与生命周期
   private animId: number | null = null;
@@ -109,12 +122,9 @@ export class CoverflowScene {
   // 事件解绑句柄
   private boundOnResize: () => void;
   private boundOnWheel: (e: WheelEvent) => void;
-  private boundOnTouchStart: (e: TouchEvent) => void;
-  private boundOnTouchMove: (e: TouchEvent) => void;
-  private boundOnTouchEnd: () => void;
   private boundOnPointerDown: (e: PointerEvent) => void;
   private boundOnPointerMove: (e: PointerEvent) => void;
-  private boundOnPointerUp: () => void;
+  private boundOnPointerUp: (e: PointerEvent) => void;
   private boundOnPointerLeave: () => void;
   private boundOnClick: (e: MouseEvent) => void;
 
@@ -147,9 +157,6 @@ export class CoverflowScene {
 
     this.boundOnResize = this.onResize.bind(this);
     this.boundOnWheel = this.onWheel.bind(this);
-    this.boundOnTouchStart = this.onTouchStart.bind(this);
-    this.boundOnTouchMove = this.onTouchMove.bind(this);
-    this.boundOnTouchEnd = this.onPointerRelease.bind(this);
     this.boundOnPointerDown = this.onPointerDown.bind(this);
     this.boundOnPointerMove = this.onPointerMove.bind(this);
     this.boundOnPointerUp = this.onPointerRelease.bind(this);
@@ -211,6 +218,7 @@ export class CoverflowScene {
    */
   public setListViewMode(mode: ViewMode): void {
     this.listViewMode = mode;
+    this.lastTrackpadScrollTime = 0;
     if (this.state !== VIEW_STATES.LIST) {
       this.setState(VIEW_STATES.LIST);
     } else {
@@ -234,6 +242,7 @@ export class CoverflowScene {
     if (this.loopScroll === enabled) return;
     this.loopScroll = enabled;
     this.autoScrollSpeedFactor = 0;
+    this.lastTrackpadScrollTime = 0;
     this.lastFrameTime = null;
 
     const count = this.cardManager.getMovies().length;
@@ -332,6 +341,11 @@ export class CoverflowScene {
   public pause(): void {
     this.isPaused = true;
     this.autoScrollSpeedFactor = 0;
+    this.lastTrackpadScrollTime = 0;
+    this.activePointerId = null;
+    this.isDragging = false;
+    this.isZoomDragging = false;
+    this.resetWheelGestureState();
     this.lastFrameTime = null;
     if (this.animId !== null) {
       cancelAnimationFrame(this.animId);
@@ -562,13 +576,11 @@ export class CoverflowScene {
   private initEvents(): void {
     window.addEventListener('resize', this.boundOnResize);
     this.canvas.addEventListener('wheel', this.boundOnWheel, { passive: false });
-    this.canvas.addEventListener('touchstart', this.boundOnTouchStart, { passive: true });
-    window.addEventListener('touchmove', this.boundOnTouchMove, { passive: true });
-    window.addEventListener('touchend', this.boundOnTouchEnd);
 
     this.canvas.addEventListener('pointerdown', this.boundOnPointerDown);
     window.addEventListener('pointermove', this.boundOnPointerMove);
     window.addEventListener('pointerup', this.boundOnPointerUp);
+    window.addEventListener('pointercancel', this.boundOnPointerUp);
     this.canvas.addEventListener('pointerleave', this.boundOnPointerLeave);
     this.canvas.addEventListener('click', this.boundOnClick);
   }
@@ -597,8 +609,152 @@ export class CoverflowScene {
     });
   };
 
+  // 重置滚轮与触控板手势累加/锁定状态
+  private resetWheelGestureState(): void {
+    this.wheelAccumulator = 0;
+    this.wheelGestureAxis = null;
+    this.trackpadStepAccumulator = 0;
+    this.trackpadStepLocked = false;
+    this.trackpadStepDirection = 0;
+    this.trackpadMinTailDelta = Infinity;
+  }
+
+  /**
+   * 将不同 deltaMode 下的滚轮增量归一化为 CSS 像素单位
+   * @param rawDelta 原始滚轮增量
+   * @param deltaMode WheelEvent.deltaMode 枚举值
+   */
+  private normalizeWheelDelta(rawDelta: number, deltaMode: number): number {
+    if (deltaMode === 1) return rawDelta * WHEEL_CONFIG.lineDeltaPixels;
+    if (deltaMode === 2) return rawDelta * WHEEL_CONFIG.pageDeltaPixels;
+    return rawDelta;
+  }
+
+  /**
+   * 判断当前滚轮事件是否为传统离散物理鼠标滚轮
+   * @param e 原生滚轮事件
+   * @param deltaX 归一化后的水平像素增量
+   * @param deltaY 归一化后的垂直像素增量
+   */
+  private isDiscreteWheelEvent(e: WheelEvent, deltaX: number, deltaY: number): boolean {
+    if (e.deltaMode !== 0) return true;
+    const anyEvent = e as WheelEvent & {
+      wheelDeltaX?: number;
+      wheelDeltaY?: number;
+      wheelDelta?: number;
+    };
+    const absX = Math.abs(deltaX);
+    const absY = Math.abs(deltaY);
+
+    if (absY === 0 && absX >= 100 && (absX % 100 === 0 || absX % 120 === 0)) {
+      const wdX = anyEvent.wheelDeltaX;
+      if (wdX === undefined || (wdX !== 0 && Math.abs(wdX) % 120 === 0)) {
+        return true;
+      }
+    }
+
+    if (absX === 0 && absY >= 100 && (absY % 100 === 0 || absY % 120 === 0)) {
+      const wdY = anyEvent.wheelDeltaY ?? anyEvent.wheelDelta;
+      if (wdY === undefined || (wdY !== 0 && Math.abs(wdY) % 120 === 0)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // 计算列表卡片平面 (z = 0) 上每 1 CSS 像素对应的三维世界坐标宽度
+  private getWorldUnitsPerPixel(): number {
+    const camZ = Math.max(this.camera.position.z || this.cameraTargetZ, 1.0);
+    const fovRad = (this.camera.fov * Math.PI) / 180;
+    const visibleWidth = 2 * camZ * Math.tan(fovRad / 2) * this.camera.aspect;
+    const canvasWidth = this.canvas.clientWidth || window.innerWidth || 1;
+    return visibleWidth / Math.max(canvasWidth, 1);
+  }
+
+  /**
+   * 处理聚焦/详情模式下的触控板横向切卡手势（抑制系统惯性尾流连跳，支持反向零等待与同向二次快扫）
+   * @param deltaX 归一化后的水平像素增量
+   * @param now 当前高精度时间戳 (ms)
+   */
+  private handleTrackpadDetailStep(deltaX: number, now: number): void {
+    const absDelta = Math.abs(deltaX);
+    if (absDelta < 0.5) return;
+
+    const direction = deltaX > 0 ? 1 : -1;
+    const elapsedSinceLast = now - this.lastTrackpadStepTime;
+    this.lastTrackpadStepTime = now;
+
+    if (elapsedSinceLast > WHEEL_CONFIG.trackpadGestureEndMs) {
+      this.trackpadStepLocked = false;
+      this.trackpadStepAccumulator = 0;
+      this.trackpadStepDirection = 0;
+      this.trackpadMinTailDelta = Infinity;
+    }
+
+    if (this.trackpadStepLocked) {
+      // 反向滑动超过微小抖动阈值时立即解锁，确保反向切卡零延迟
+      if (direction !== this.trackpadStepDirection && absDelta >= 3) {
+        this.trackpadStepLocked = false;
+        this.trackpadStepAccumulator = 0;
+        this.trackpadStepDirection = direction;
+        this.trackpadMinTailDelta = Infinity;
+      } else {
+        // 惯性尾流持续衰减期间锁定不再连跳；若冷却后检测到新的二次发力脉冲则解锁
+        const isNewImpulse =
+          now - this.lastTrackpadStepTriggerTime >= WHEEL_CONFIG.trackpadReTriggerCooldown &&
+          this.trackpadMinTailDelta < Infinity &&
+          absDelta >=
+            Math.max(
+              this.trackpadMinTailDelta * WHEEL_CONFIG.trackpadReTriggerSpikeRatio,
+              this.trackpadMinTailDelta + WHEEL_CONFIG.trackpadReTriggerSpikeDelta
+            );
+
+        if (isNewImpulse) {
+          this.trackpadStepLocked = false;
+          this.trackpadStepAccumulator = 0;
+          this.trackpadMinTailDelta = Infinity;
+        } else {
+          this.trackpadMinTailDelta = Math.min(this.trackpadMinTailDelta, absDelta);
+          return;
+        }
+      }
+    }
+
+    if (
+      (deltaX > 0 && this.trackpadStepAccumulator < 0) ||
+      (deltaX < 0 && this.trackpadStepAccumulator > 0)
+    ) {
+      this.trackpadStepAccumulator = 0;
+    }
+
+    this.trackpadStepAccumulator += deltaX;
+
+    if (Math.abs(this.trackpadStepAccumulator) >= WHEEL_CONFIG.trackpadStepThreshold) {
+      if (this.trackpadStepAccumulator > 0) {
+        this.nextCard();
+      } else {
+        this.prevCard();
+      }
+      this.trackpadStepAccumulator = 0;
+      this.trackpadStepLocked = true;
+      this.trackpadStepDirection = direction;
+      this.trackpadMinTailDelta = absDelta;
+      this.lastTrackpadStepTriggerTime = now;
+    }
+  }
+
+  /**
+   * 统一指针/触摸拖拽起点处理
+   * @param clientX 视口 X 坐标
+   * @param clientY 视口 Y 坐标
+   */
   private handleDragStart(clientX: number, clientY: number): void {
     this.startX = clientX;
+    this.listDragDistance = 0;
+    this.zoomDragDistance = 0;
+    this.lastTrackpadScrollTime = 0;
+
     if (this.bookTransitionManager.isCoverOpen) {
       const rect = this.updateRaycasterFromPointer(clientX, clientY);
 
@@ -617,6 +773,8 @@ export class CoverflowScene {
 
     if (this.state === VIEW_STATES.LIST) {
       this.isDragging = true;
+      this.scrollVelocity = 0;
+      this.targetScrollIndex = this.scrollIndex;
       this.dragStartScroll = this.targetScrollIndex;
     } else if (this.state === VIEW_STATES.EXPANDED || this.state === VIEW_STATES.DETAIL) {
       if (this.bookTransitionManager.isCoverOpen) return;
@@ -627,11 +785,15 @@ export class CoverflowScene {
         this.zoomDragStartY = clientY;
         this.zoomDragStartRotY = selectedMesh.targetRotationY;
         this.zoomDragStartRotX = selectedMesh.rotation.x;
-        this.zoomDragDistance = 0;
       }
     }
   }
 
+  /**
+   * 统一指针/触摸拖拽移动处理
+   * @param clientX 视口 X 坐标
+   * @param clientY 视口 Y 坐标
+   */
   private handleDragMove(clientX: number, clientY: number): void {
     if (this.bookTransitionManager.isCoverOpen && this.bookTransitionManager.isDraggingDisc) {
       const rect = this.updateRaycasterFromPointer(clientX, clientY);
@@ -650,6 +812,7 @@ export class CoverflowScene {
     if (this.state === VIEW_STATES.LIST && this.isDragging) {
       if (!movies.length) return;
       const dx = clientX - this.startX;
+      this.listDragDistance = Math.max(this.listDragDistance, Math.abs(dx));
       const scrollDiff = -dx / SCROLL_CONFIG.dragFactor;
       if (this.loopScroll && movies.length > 1) {
         this.targetScrollIndex = this.dragStartScroll + scrollDiff;
@@ -697,26 +860,88 @@ export class CoverflowScene {
     }
   }
 
-  // 滚轮事件处理
+  // 滚轮与触控板滑动事件分流处理
   private onWheel(e: WheelEvent): void {
+    // 放行触控板双指捏合缩放手势，避免误触发封面流滚动
+    if (e.ctrlKey) return;
+
     e.preventDefault();
     if (this.bookTransitionManager.isTransitioning || this.bookTransitionManager.isCoverOpen) {
-      this.wheelAccumulator = 0;
+      this.resetWheelGestureState();
       return;
     }
 
+    const now = performance.now();
+    const deltaX = this.normalizeWheelDelta(e.deltaX, e.deltaMode);
+    const deltaY = this.normalizeWheelDelta(e.deltaY, e.deltaMode);
+    const absX = Math.abs(deltaX);
+    const absY = Math.abs(deltaY);
+    if (absX === 0 && absY === 0) return;
+
+    const isDiscrete = this.isDiscreteWheelEvent(e, deltaX, deltaY);
+    if (isDiscrete || now - this.lastWheelEventTime > WHEEL_CONFIG.gestureAxisResetTime) {
+      this.wheelGestureAxis = null;
+    }
+    this.lastWheelEventTime = now;
+
+    // 手势开始时按明显主轴锁定方向，避免略带斜角轻滑在 X/Y 之间抖动切换
+    if (this.wheelGestureAxis === null) {
+      if (absX > absY * 1.15 && (absX >= 2 || absY === 0)) {
+        this.wheelGestureAxis = 'x';
+      } else if (absY > absX * 1.15 && (absY >= 2 || absX === 0)) {
+        this.wheelGestureAxis = 'y';
+      }
+    }
+
+    const activeAxis: 'x' | 'y' = this.wheelGestureAxis ?? (absX > absY ? 'x' : 'y');
+    const isTrackpadHorizontal = activeAxis === 'x' && !e.shiftKey && !isDiscrete;
+
     if (this.state === VIEW_STATES.LIST) {
-      const delta =
-        Math.abs(e.deltaX) > Math.abs(e.deltaY)
-          ? e.deltaX * SCROLL_CONFIG.sensitivity
-          : e.deltaY * SCROLL_CONFIG.sensitivity;
-      this.scrollVelocity += delta;
+      if (isTrackpadHorizontal) {
+        if (deltaX === 0) return;
+        const count = this.cardManager.getMovies().length;
+        if (count === 0) return;
+
+        // 触控板横向直驱：无缝接管当前视觉位置并复用系统原生惯性，不叠加额外速度阻尼
+        if (Math.abs(this.scrollVelocity) > 0.0001) {
+          this.scrollVelocity = 0;
+          this.targetScrollIndex = this.scrollIndex;
+        }
+        this.autoScrollSpeedFactor = 0;
+        this.lastTrackpadScrollTime = now;
+
+        const spacing = Math.max(this.getCurrentListSpacing(), 0.1);
+        const indexDelta =
+          (deltaX * this.getWorldUnitsPerPixel() * SCROLL_CONFIG.trackpadWorldGain) / spacing;
+        const isLoopActive = this.loopScroll && count > 1;
+
+        if (isLoopActive) {
+          this.targetScrollIndex += indexDelta;
+        } else {
+          this.targetScrollIndex = Math.max(
+            0,
+            Math.min(Math.max(count - 1, 0), this.targetScrollIndex + indexDelta)
+          );
+        }
+        return;
+      }
+
+      // 传统鼠标滚轮 / 垂直滑动通道：完全保留原有惯性滑行手感
+      const rawDelta = activeAxis === 'x' ? deltaX : deltaY;
+      if (rawDelta === 0) return;
+      this.lastTrackpadScrollTime = 0;
+      this.scrollVelocity += rawDelta * SCROLL_CONFIG.sensitivity;
       return;
     }
 
     if (this.state === VIEW_STATES.EXPANDED || this.state === VIEW_STATES.DETAIL) {
-      const now = performance.now();
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (isTrackpadHorizontal) {
+        this.handleTrackpadDetailStep(deltaX, now);
+        return;
+      }
+
+      const delta = activeAxis === 'x' ? deltaX : deltaY;
+      if (delta === 0) return;
 
       if (now - this.lastWheelTime > WHEEL_CONFIG.accumulatorResetTime) {
         this.wheelAccumulator = 0;
@@ -743,24 +968,13 @@ export class CoverflowScene {
     }
   }
 
-  // 触摸开始监听
-  private onTouchStart(e: TouchEvent): void {
-    if (this.bookTransitionManager.isTransitioning) return;
-    if (e.touches.length === 1) {
-      this.handleDragStart(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }
-
-  // 触摸移动监听
-  private onTouchMove(e: TouchEvent): void {
-    if (e.touches.length === 1) {
-      this.handleDragMove(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }
-
-  // 指针按下监听
+  // 指针按下监听（统一处理鼠标、触控笔与单指触摸，避免 touch + pointer 重复触发）
   private onPointerDown(e: PointerEvent): void {
     if (this.bookTransitionManager.isTransitioning) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (this.activePointerId !== null) return;
+
+    this.activePointerId = e.pointerId;
     this.handleDragStart(e.clientX, e.clientY);
   }
 
@@ -784,7 +998,9 @@ export class CoverflowScene {
 
   // 指针移动监听
   private onPointerMove(e: PointerEvent): void {
-    this.handleDragMove(e.clientX, e.clientY);
+    if (this.activePointerId === e.pointerId) {
+      this.handleDragMove(e.clientX, e.clientY);
+    }
 
     const isDirectCanvasPointer = e.target === this.canvas && e.pointerType !== 'touch';
     if (isDirectCanvasPointer) {
@@ -822,7 +1038,13 @@ export class CoverflowScene {
     }
   }
 
-  private onPointerRelease(): void {
+  // 指针抬起或中断监听
+  private onPointerRelease(e: PointerEvent): void {
+    if (this.activePointerId === null || e.pointerId !== this.activePointerId) {
+      return;
+    }
+    this.activePointerId = null;
+
     if (this.bookTransitionManager.isCoverOpen && this.bookTransitionManager.isDraggingDisc) {
       this.bookTransitionManager.handlePointerUp();
       this.canvas.style.cursor = 'pointer';
@@ -879,6 +1101,11 @@ export class CoverflowScene {
       } else {
         this.closeCover();
       }
+      return;
+    }
+
+    if (this.listDragDistance > 6) {
+      this.listDragDistance = 0;
       return;
     }
 
@@ -988,6 +1215,8 @@ export class CoverflowScene {
     }
     this.state = newState;
     this.autoScrollSpeedFactor = 0;
+    this.lastTrackpadScrollTime = 0;
+    this.resetWheelGestureState();
     this.boundaryBounceOffset = 0;
     this.boundaryBounceVelocity = 0;
     if (newState === VIEW_STATES.LIST) {
@@ -1029,6 +1258,7 @@ export class CoverflowScene {
   public nextCard(): void {
     if (this.bookTransitionManager.isTransitioning || this.bookTransitionManager.isCoverOpen)
       return;
+    this.lastTrackpadScrollTime = 0;
     const count = this.cardManager.getMovies().length;
     if (this.loopScroll && this.state === VIEW_STATES.LIST && count > 1) {
       this.resetCardRotations();
@@ -1055,6 +1285,7 @@ export class CoverflowScene {
   public prevCard(): void {
     if (this.bookTransitionManager.isTransitioning || this.bookTransitionManager.isCoverOpen)
       return;
+    this.lastTrackpadScrollTime = 0;
     const count = this.cardManager.getMovies().length;
     if (this.loopScroll && this.state === VIEW_STATES.LIST && count > 1) {
       this.resetCardRotations();
@@ -1097,6 +1328,7 @@ export class CoverflowScene {
     const movies = this.cardManager.getMovies();
     if (movies.length === 0) return;
     const safeIndex = Math.max(0, Math.min(movies.length - 1, index));
+    this.lastTrackpadScrollTime = 0;
     this.resetCardRotations();
     this.selectedIndex = safeIndex;
     this.targetScrollIndex = safeIndex;
@@ -1317,7 +1549,7 @@ export class CoverflowScene {
     this.transitionDirection = null;
   }
 
-  // 60FPS 动画主循环与惯性物理模拟
+  // 帧率无关的动画主循环与惯性物理模拟（以 60FPS 为基准归一化）
   private animate(): void {
     if (this.isDestroyed || this.isPaused) return;
     this.animId = requestAnimationFrame(this.animate.bind(this));
@@ -1328,6 +1560,9 @@ export class CoverflowScene {
         ? Math.min(Math.max((now - this.lastFrameTime) / 1000, 0), 0.05)
         : 0;
     this.lastFrameTime = now;
+    const frameScale = dt > 0 ? dt * 60 : 1;
+    const cardLerpFactor = getFrameLerpFactor(LERP_CONFIG.cardSpeed, frameScale);
+    const cameraLerpFactor = getFrameLerpFactor(LERP_CONFIG.cameraSpeed, frameScale);
 
     // 书本翻开与光盘飞行动画接管渲染
     if (this.bookTransitionManager.isCoverOpen || this.bookTransitionManager.isTransitioning) {
@@ -1336,7 +1571,7 @@ export class CoverflowScene {
         now,
         this.camera,
         this.isNarrowLayout(),
-        LERP_CONFIG.cardSpeed,
+        cardLerpFactor,
         this.cardManager.getPlasticEdgeMat(),
         this.currentThemeMode,
         this.scene,
@@ -1347,10 +1582,19 @@ export class CoverflowScene {
       return;
     }
 
+    const isTrackpadDirect =
+      this.state === VIEW_STATES.LIST &&
+      !this.isDragging &&
+      this.lastTrackpadScrollTime > 0 &&
+      now - this.lastTrackpadScrollTime < SCROLL_CONFIG.trackpadDirectWindowMs;
+
     // 1. 惯性物理模拟与循环自动滚动
     if (this.state === VIEW_STATES.LIST) {
       const count = this.cardManager.getMovies().length;
       const isLoopActive = this.loopScroll && count > 1;
+      const isTrackpadAutoScrollCooling =
+        this.lastTrackpadScrollTime > 0 &&
+        now - this.lastTrackpadScrollTime < SCROLL_CONFIG.trackpadAutoScrollCooldownMs;
 
       if (isLoopActive && this.isPointerOnCanvas && !this.isDragging) {
         this.refreshHoverStateAtLastPointer();
@@ -1358,17 +1602,27 @@ export class CoverflowScene {
 
       if (Math.abs(this.scrollVelocity) > 0.0001) {
         this.autoScrollSpeedFactor = 0;
-        this.targetScrollIndex += this.scrollVelocity;
+        const decay = Math.pow(SCROLL_CONFIG.friction, frameScale);
+        const stepFactor = (1 - decay) / (1 - SCROLL_CONFIG.friction);
+        this.targetScrollIndex += this.scrollVelocity * stepFactor;
         if (!isLoopActive) {
-          this.targetScrollIndex = Math.max(
-            0,
-            Math.min(Math.max(count - 1, 0), this.targetScrollIndex)
-          );
+          const maxIndex = Math.max(count - 1, 0);
+          if (this.targetScrollIndex <= 0) {
+            this.targetScrollIndex = 0;
+            if (this.scrollVelocity < 0) {
+              this.scrollVelocity = 0;
+            }
+          } else if (this.targetScrollIndex >= maxIndex) {
+            this.targetScrollIndex = maxIndex;
+            if (this.scrollVelocity > 0) {
+              this.scrollVelocity = 0;
+            }
+          }
         }
-        this.scrollVelocity *= SCROLL_CONFIG.friction;
+        this.scrollVelocity *= decay;
       } else {
         this.scrollVelocity = 0;
-        if (isLoopActive && !this.isDragging && dt > 0) {
+        if (isLoopActive && !this.isDragging && !isTrackpadAutoScrollCooling && dt > 0) {
           const targetFactor = this.isHoveringCover ? 0 : 1;
           const easeRate =
             targetFactor < this.autoScrollSpeedFactor
@@ -1387,14 +1641,19 @@ export class CoverflowScene {
               ((SCROLL_CONFIG.autoScrollWorldSpeed * this.autoScrollSpeedFactor) / currentSpacing) *
               dt;
           }
-        } else if (!isLoopActive || this.isDragging) {
+        } else if (!isLoopActive || this.isDragging || isTrackpadAutoScrollCooling) {
           this.autoScrollSpeedFactor = 0;
         }
       }
 
       const diff = this.targetScrollIndex - this.scrollIndex;
       if (Math.abs(diff) > 0.0001) {
-        this.scrollIndex += diff * SCROLL_CONFIG.followSpeed;
+        if (isTrackpadDirect) {
+          // 触控板横向直驱阶段直接同步逻辑滚动位置，消除第一级 Lerp 滞后
+          this.scrollIndex = this.targetScrollIndex;
+        } else {
+          this.scrollIndex += diff * getFrameLerpFactor(SCROLL_CONFIG.followSpeed, frameScale);
+        }
 
         let nextSelectedIndex: number;
         if (isLoopActive) {
@@ -1427,22 +1686,25 @@ export class CoverflowScene {
 
     // 2. 顺滑 Lerp 运动插值
     if (Math.abs(this.camera.position.z - this.cameraTargetZ) > 0.001) {
-      this.camera.position.z +=
-        (this.cameraTargetZ - this.camera.position.z) * LERP_CONFIG.cameraSpeed;
+      this.camera.position.z += (this.cameraTargetZ - this.camera.position.z) * cameraLerpFactor;
       this.camera.updateProjectionMatrix();
     }
 
+    const cardPosXLerpFactor = isTrackpadDirect
+      ? getFrameLerpFactor(SCROLL_CONFIG.trackpadCardSpeed, frameScale)
+      : cardLerpFactor;
+
     this.cardManager.getCardMeshes().forEach((mesh) => {
       if (!mesh.visible) return;
-      mesh.position.x += (mesh.targetPosition.x - mesh.position.x) * LERP_CONFIG.cardSpeed;
-      mesh.position.y += (mesh.targetPosition.y - mesh.position.y) * LERP_CONFIG.cardSpeed;
-      mesh.position.z += (mesh.targetPosition.z - mesh.position.z) * LERP_CONFIG.cardSpeed;
+      mesh.position.x += (mesh.targetPosition.x - mesh.position.x) * cardPosXLerpFactor;
+      mesh.position.y += (mesh.targetPosition.y - mesh.position.y) * cardLerpFactor;
+      mesh.position.z += (mesh.targetPosition.z - mesh.position.z) * cardLerpFactor;
 
-      mesh.rotation.y += (mesh.targetRotationY - mesh.rotation.y) * LERP_CONFIG.cardSpeed;
-      mesh.rotation.x += (mesh.targetRotationX - mesh.rotation.x) * LERP_CONFIG.cardSpeed;
+      mesh.rotation.y += (mesh.targetRotationY - mesh.rotation.y) * cardLerpFactor;
+      mesh.rotation.x += (mesh.targetRotationX - mesh.rotation.x) * cardLerpFactor;
 
       const currentScale = mesh.scale.x;
-      const nextScale = currentScale + (mesh.targetScale - currentScale) * LERP_CONFIG.cardSpeed;
+      const nextScale = currentScale + (mesh.targetScale - currentScale) * cardLerpFactor;
       mesh.scale.set(nextScale, nextScale, nextScale);
 
       if (this.state === VIEW_STATES.DETAIL && mesh.userData.index !== this.selectedIndex) {
@@ -1463,8 +1725,9 @@ export class CoverflowScene {
       ) {
         const springForce = -BOUNCE_CONFIG.stiffness * this.boundaryBounceOffset;
         this.boundaryBounceVelocity =
-          (this.boundaryBounceVelocity + springForce) * BOUNCE_CONFIG.damping;
-        this.boundaryBounceOffset += this.boundaryBounceVelocity;
+          (this.boundaryBounceVelocity + springForce * frameScale) *
+          Math.pow(BOUNCE_CONFIG.damping, frameScale);
+        this.boundaryBounceOffset += this.boundaryBounceVelocity * frameScale;
         this.boundaryBounceOffset = THREE.MathUtils.clamp(
           this.boundaryBounceOffset,
           -BOUNCE_CONFIG.maxOffset,
@@ -1603,7 +1866,7 @@ export class CoverflowScene {
 
   // 打开当前选中卡片的封面并展开停留
   public openCover(): void {
-    this.wheelAccumulator = 0;
+    this.resetWheelGestureState();
     if (this.state !== VIEW_STATES.DETAIL) {
       this.setState(VIEW_STATES.DETAIL);
     }
@@ -1623,7 +1886,7 @@ export class CoverflowScene {
 
   // 关闭展开的封面
   public closeCover(): void {
-    this.wheelAccumulator = 0;
+    this.resetWheelGestureState();
     this.bookTransitionManager.closeCover();
   }
 
@@ -1638,6 +1901,7 @@ export class CoverflowScene {
     this.bookTransitionManager.destroy(this.scene);
     this.boundaryBounceOffset = 0;
     this.boundaryBounceVelocity = 0;
+    this.activePointerId = null;
     this.currentLoadSession++;
 
     if (this.animId !== null) {
@@ -1647,12 +1911,10 @@ export class CoverflowScene {
 
     window.removeEventListener('resize', this.boundOnResize);
     this.canvas.removeEventListener('wheel', this.boundOnWheel);
-    this.canvas.removeEventListener('touchstart', this.boundOnTouchStart);
-    window.removeEventListener('touchmove', this.boundOnTouchMove);
-    window.removeEventListener('touchend', this.boundOnTouchEnd);
     this.canvas.removeEventListener('pointerdown', this.boundOnPointerDown);
     window.removeEventListener('pointermove', this.boundOnPointerMove);
     window.removeEventListener('pointerup', this.boundOnPointerUp);
+    window.removeEventListener('pointercancel', this.boundOnPointerUp);
     this.canvas.removeEventListener('pointerleave', this.boundOnPointerLeave);
     this.canvas.removeEventListener('click', this.boundOnClick);
 

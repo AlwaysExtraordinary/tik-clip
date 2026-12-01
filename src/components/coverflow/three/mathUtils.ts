@@ -64,3 +64,13 @@ export function normalizeAngle(angle: number): number {
   if (a < -Math.PI) a += Math.PI * 2;
   return a;
 }
+
+/**
+ * 将基于 60FPS 的单帧指数平滑系数换算为帧率无关的当前帧插值系数
+ * @param baseAlpha 60FPS 下的基准插值系数 (0 ~ 1)
+ * @param frameScale 当前帧相对 60FPS 基准帧的倍率 (dt * 60)
+ */
+export function getFrameLerpFactor(baseAlpha: number, frameScale: number): number {
+  if (frameScale <= 0) return 0;
+  return 1 - Math.pow(1 - baseAlpha, frameScale);
+}
