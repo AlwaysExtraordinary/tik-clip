@@ -32,6 +32,8 @@
       "allow": [{ "path": "**" }]
     },
     "global-shortcut:default",
+    "updater:default",
+    "process:default",
     "fs:default",
     {
       "identifier": "fs:allow-read-dir",

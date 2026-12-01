@@ -6,6 +6,7 @@ import { clsx } from 'clsx';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TitleBar } from '@/components/layout/TitleBar';
 import { SettingsModal } from '@/components/settings/SettingsModal';
+import { UpdateModal } from '@/components/updater/UpdateModal';
 import { useSidebarStore } from '@/stores/sidebarStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
@@ -118,6 +119,7 @@ export const MainLayout: React.FC = () => {
       </div>
 
       <SettingsModal />
+      <UpdateModal />
     </div>
   );
 };

@@ -72,6 +72,8 @@ import languages from '@iconify-icons/lucide/languages';
 import sun from '@iconify-icons/lucide/sun';
 import moon from '@iconify-icons/lucide/moon';
 import laptop from '@iconify-icons/lucide/laptop';
+import circleArrowUp from '@iconify-icons/lucide/circle-arrow-up';
+import download from '@iconify-icons/lucide/download';
 
 // Coverflow 3D 封面流与信息面板
 import galleryThumbnails from '@iconify-icons/lucide/gallery-thumbnails';
@@ -158,6 +160,8 @@ export function setupIcons(): void {
     'lucide:sun': sun,
     'lucide:moon': moon,
     'lucide:laptop': laptop,
+    'lucide:circle-arrow-up': circleArrowUp,
+    'lucide:download': download,
 
     'lucide:gallery-thumbnails': galleryThumbnails,
     'lucide:gallery-horizontal': galleryHorizontal,
