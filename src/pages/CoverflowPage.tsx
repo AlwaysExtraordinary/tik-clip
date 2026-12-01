@@ -1,9 +1,12 @@
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { getAllClips } from '@/db/clips';
 import { getAllVideos } from '@/db/videos';
+import { Clip } from '@/types/clip';
 import { Video } from '@/types/video';
 import { useDirectory } from '@/hooks/useDirectory';
+import { useClipsFeedStore } from '@/stores/clipsFeedStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { Icon } from '@iconify/react';
 import { EmptyState } from '@/components/video/EmptyState';
@@ -19,6 +22,34 @@ import { getVideoMediaSource } from '@/services/fileSystem/index';
 interface CoverflowPageProps {
   isVisible?: boolean;
 }
+
+// 将片段数组按视频 ID 分组并按起始时间升序排序
+const groupClipsByVideoId = (allClips: Clip[]): Map<string, Clip[]> => {
+  const map = new Map<string, Clip[]>();
+  for (const clip of allClips) {
+    let list = map.get(clip.videoId);
+    if (!list) {
+      list = [];
+      map.set(clip.videoId, list);
+    }
+    list.push(clip);
+  }
+  map.forEach((list) => {
+    list.sort((a, b) => a.startTime - b.startTime);
+  });
+  return map;
+};
+
+// 生成单个视频片段集合的轻量比对签名，用于检测片段增删改变动
+const getClipsSignature = (clips?: Clip[]): string => {
+  if (!clips || clips.length === 0) return '';
+  return clips
+    .map(
+      (c) =>
+        `${c.id}:${c.updatedAt}:${Math.floor(c.startTime)}-${Math.floor(c.endTime)}:${(c.tags || []).join(',')}`
+    )
+    .join('|');
+};
 
 const getInitialViewMode = (): ViewMode => {
   try {
@@ -165,7 +196,8 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
     viewStateRef.current = VIEW_STATES.LIST;
     setViewState(VIEW_STATES.LIST);
     try {
-      const allVideos = await getAllVideos();
+      const [allVideos, allClips] = await Promise.all([getAllVideos(), getAllClips()]);
+      const clipsByVideoId = groupClipsByVideoId(allClips);
 
       // 仅筛选拥有真实封面图片的视频文件夹
       const coverVideos = allVideos.filter(
@@ -177,7 +209,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
       createdUrlsRef.current = [];
       sceneRef.current?.clearCache();
 
-      // 构建 Coverflow 展示对象，直接使用持久化在 Dexie 的元数据（名称、类别、演员、描述）
+      // 构建 Coverflow 展示对象，直接使用持久化在 Dexie 的元数据与关联片段列表
       const loadedMovies: CoverflowMovie[] = coverVideos.map((video: Video) => {
         const textureUrl = URL.createObjectURL(video.thumbnail!);
         createdUrlsRef.current.push(textureUrl);
@@ -190,6 +222,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
           actor: video.actor,
           description: video.description,
           links: video.links,
+          clips: clipsByVideoId.get(video.id) || [],
           video,
         };
       });
@@ -202,10 +235,11 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
     }
   }, []);
 
-  // 4. 检查视频数据是否产生变动，仅在数据真正更新时触发重构
+  // 4. 检查视频数据与关联片段是否产生变动，仅在数据真正更新时触发重构
   const checkAndReloadMovies = useCallback(async () => {
     try {
-      const allVideos = await getAllVideos();
+      const [allVideos, allClips] = await Promise.all([getAllVideos(), getAllClips()]);
+      const clipsByVideoId = groupClipsByVideoId(allClips);
       const coverVideos = allVideos.filter(
         (v: Video) => v.hasCover === true && Boolean(v.thumbnail)
       );
@@ -214,15 +248,19 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         coverVideos.length !== moviesRef.current.length ||
         coverVideos.some((v, idx) => {
           const cur = moviesRef.current[idx];
+          const nextClips = clipsByVideoId.get(v.id) || [];
           return (
             !cur ||
             cur.id !== v.id ||
             cur.video.updatedAt !== v.updatedAt ||
+            cur.video.duration !== v.duration ||
+            cur.video.clipsCount !== v.clipsCount ||
             cur.title !== (v.name || v.folderName) ||
             cur.category !== v.category ||
             cur.actor !== v.actor ||
             cur.description !== v.description ||
-            JSON.stringify(cur.links || []) !== JSON.stringify(v.links || [])
+            JSON.stringify(cur.links || []) !== JSON.stringify(v.links || []) ||
+            getClipsSignature(cur.clips) !== getClipsSignature(nextClips)
           );
         });
 
@@ -364,6 +402,16 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
       hasDirectoryPermission,
       navigate,
     ]
+  );
+
+  // 点击封面左内页精选片段，直接跳转至片段流页定向播放该片段（下滑按默认逻辑随机查看其他片段）
+  const handlePlayClip = useCallback(
+    (_videoId: string, clip: Clip) => {
+      if (isTransitioningToVideo) return;
+      useClipsFeedStore.getState().requestPlayClip(clip.id);
+      navigate('/clips');
+    },
+    [isTransitioningToVideo, navigate]
   );
 
   // 7. 更新影片元数据并同步当前视图
@@ -566,6 +614,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         onMovieChange={handleMovieChange}
         onStateChange={handleStateChange}
         onPlayVideo={handlePlayVideo}
+        onPlayClip={handlePlayClip}
         onCoverOpenChange={handleCoverOpenChange}
       />
 

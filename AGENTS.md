@@ -19,10 +19,10 @@ src/
 ├── app/                  # 应用入口与路由配置 (App.tsx, router.tsx)
 ├── pages/                # 核心页面 (ClipsPage 沉浸式流, VideosPage 视频库, VideoDetailPage 播放与切片, CoverflowPage 3D封面流)
 ├── components/           # UI 组件
-│   ├── video/            # 视频播放器 (VideoPlayer)、控制器、进度条及悬停缩略图预览
+│   ├── video/            # 视频播放器 (VideoPlayer)、控制器、进度条、悬停缩略图预览与 3D 卡片翻转封面预览 (CoverFlipPreview)
 │   ├── clip/             # 片段 Feed 流容器 (ClipFeedContainer)、表单、列表与标签面板
 │   ├── coverflow/        # 3D 封面流组件 (CoverflowCanvas, CoverflowNavbar, MovieInfoPanel, ControlButtons)
-│   │   └── three/        # 3D 引擎内核 (coverflowScene 调度器, cardManager 卡片池, bookTransitionManager 动画过渡, bookCanvasGenerators 贴图生成)
+│   │   └── three/        # 3D 引擎内核 (coverflowScene 调度器, cardManager 卡片池, bookTransitionManager 动画过渡, bookCanvasGenerators 贴图生成, coverThemePalette 封面主题色提取与深浅适配)
 │   ├── layout/           # 布局框架 (MainLayout, Sidebar, TitleBar)
 │   ├── settings/         # 设置弹窗与分类模块 (SettingsModal, GeneralSettings, ClipsSettings, PlaybackSettings, CoverflowSettings, AboutSettings)
 │   └── updater/          # 应用内更新弹窗 (UpdateModal)
@@ -65,7 +65,7 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
    - 提供「正面」（0°）、「斜角」（56°）与「侧面」（90°）三重视图模式平滑切换；处于选中封面状态下切换视图模式时，自动平滑返回影片列表并呈现对应视图。
    - 列表滚动与交互采用鼠标滚轮与触控板横向双通道分流：鼠标滚轮保留原有惯性滑行体验，触控板横向滑动走按当前视图间距换算的直接位移驱动（复用系统原生惯性、自由停靠且与刷新率无关），统一 Pointer Events 并拦截列表拖拽松手误触。
    - 详情聚焦模式下具备屏幕可用空间自适应居中与体量补偿算法，窗口缩放时封面始终精准对齐右侧可用区域正中且保持比例饱满；左右切卡时退场封面（含地面倒影与连按切卡历史退场卡）随滑出距离平滑渐隐、入场封面柔和渐显。
-   - 详情聚焦（Detail）模式下支持实体厚度封面翻开展开停留与 3D 实体光盘拟真交互：宽屏展开时双页平滑自适应居中防裁切，伴随自然物理缓动、书身 3D 迎合微姿、内页开合环境光遮蔽、光盘激光扫光与地面倒影平滑淡出/淡入；窄屏展开时采用零初速柔和过冲曲线伴随手指抽出微自旋与脱边微浮，且支持任意时刻无跳变反向收合与悬停态无缝起飞播放。
+   - 详情聚焦（Detail）模式下支持实体厚度封面翻开展开停留与 3D 实体光盘拟真交互：宽屏展开时双页平滑自适应居中防裁切，伴随自然物理缓动、书身 3D 迎合微姿、内页开合环境光遮蔽、光盘激光扫光与地面倒影平滑淡出/淡入；内页基于封面主题色自适应派生深浅配色板；窄屏展开时采用零初速柔和过冲曲线伴随手指抽出微自旋与脱边微浮，且支持任意时刻无跳变反向收合与悬停态无缝起飞播放。
    - 支持「循环滚动封面」开关偏好：开启后列表模式以统一视觉速度缓慢无缝循环滚动（封面数量较少时自动扩展视口外回绕周期，避免画面内闪现），鼠标悬浮在封面上时平滑暂停，移开后恢复滚动。
    - 渲染与动画管线性能优化：采用按需调度与静止自动休眠（Idle Sleep）替代全天候空转循环、列表/展开态视锥外卡片裁剪、静态书本几何体与程序化光盘贴图持久复用（配合 `initTexture` 预上传）、详情聚焦动画静止休眠后的分步空闲预热（优先预上传相邻卡片 GPU 纹理再单步预热展开贴图并缓存复用，交互唤醒即刻中止）、封面展开图直切与高度上限控制，以及列表滚动期间跳过非详情态 React 重渲染与详情弹窗按需挂载。
 7. **片段流洗牌、随机影片模式与刷新重看机制**：

@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
 import { getAllVideos, deleteVideo } from '@/db/videos';
-import { VideoThumbnail } from '@/components/video/VideoThumbnail';
+import { VideoThumbnail, CoverPreviewTriggerPayload } from '@/components/video/VideoThumbnail';
+import { CoverFlipPreview, CoverFlipSource } from '@/components/video/CoverFlipPreview';
 import { EmptyState } from '@/components/video/EmptyState';
 import { useDirectory } from '@/hooks/useDirectory';
 import { Icon } from '@iconify/react';
-import { CloseButton, Dropdown, Modal, useOverlayState, SearchField } from '@heroui/react';
+import { CloseButton, Dropdown, SearchField } from '@heroui/react';
 import { FilterSelect } from '@/components/general/FilterSelect';
 import { hideVideoInDataJson, isTauri, openPathInOs } from '@/services/fileSystem/index';
 import { ConfirmModal } from '@/components/general/ConfirmModal';
@@ -31,9 +32,8 @@ export const VideosPage: React.FC = () => {
     [directoryRef, directoryHandle]
   );
 
-  // 封面查看弹窗状态
-  const [previewCoverVideo, setPreviewCoverVideo] = useState<Video | null>(null);
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  // 封面 3D 翻转预览状态
+  const [coverFlipSource, setCoverFlipSource] = useState<CoverFlipSource | null>(null);
 
   // 隐藏视频确认弹窗状态
   const [isShowHideConfirm, setIsShowHideConfirm] = useState<boolean>(false);
@@ -230,28 +230,25 @@ export const VideosPage: React.FC = () => {
     };
   }, [isScanning]);
 
-  // 封面预览 URL 生命周期管理
-  useEffect(() => {
-    if (!previewCoverVideo?.thumbnail) {
-      setCoverUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(previewCoverVideo.thumbnail);
-    setCoverUrl(url);
-
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [previewCoverVideo]);
-
-  const coverModalState = useOverlayState({
-    isOpen: Boolean(previewCoverVideo),
-    onOpenChange: (open) => {
-      if (!open) {
-        setPreviewCoverVideo(null);
-      }
+  /**
+   * 打开视频封面 3D 翻转放大预览
+   * @param video 目标视频
+   * @param payload 缩略图节点与几何信息
+   */
+  const handleOpenCoverPreview = useCallback(
+    (video: Video, payload: CoverPreviewTriggerPayload) => {
+      setCoverFlipSource({
+        video,
+        ...payload,
+      });
     },
-  });
+    []
+  );
+
+  // 封面翻转缩小归位后释放原位置留白
+  const handleCoverPreviewClosed = useCallback(() => {
+    setCoverFlipSource(null);
+  }, []);
 
   // 隐藏视频
   const handleDeleteVideo = async (video: Video) => {
@@ -395,11 +392,7 @@ export const VideosPage: React.FC = () => {
       {/* 可滚动网格容器 */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 md:pt-4 lg:p-8 lg:pt-4">
         {filteredVideos.length === 0 ? (
-          <EmptyState
-            type="no-filter-results"
-            onAction={resetFilters}
-            className="bg-transparent"
-          />
+          <EmptyState type="no-filter-results" onAction={resetFilters} className="bg-transparent" />
         ) : (
           <div
             className={cn(
@@ -417,22 +410,23 @@ export const VideosPage: React.FC = () => {
                     thumbnailBlob={video.thumbnail}
                     alt={video.name}
                     hasCover={video.hasCover}
-                    // 查看封面
-                    onOpenCoverPreview={() => setPreviewCoverVideo(video)}
+                    isPreviewing={coverFlipSource?.video.id === video.id}
+                    // 3D 卡片翻转放大查看封面
+                    onOpenCoverPreview={(payload) => handleOpenCoverPreview(video, payload)}
                   />
                 </div>
                 {/* 缩略图下方的视频信息 */}
-                <div className="mt-2.5 px-0.5 text-center">
-                  <div className="flex items-center justify-center relative h-7">
+                <div className="mt-2.5 px-1 text-left">
+                  <div className="flex items-center justify-between gap-2 h-7">
                     {/* 标题 */}
                     <div
-                      className="w-full text-xs font-semibold text-foreground truncate px-12 py-0.5 border border-transparent"
+                      className="min-w-0 flex-1 text-xs font-semibold text-foreground truncate py-0.5 border border-transparent"
                       title={video.name}
                     >
                       {video.name}
                     </div>
                     {/* 操作按钮 */}
-                    <div className="flex items-center gap-1.5 absolute right-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -507,35 +501,8 @@ export const VideosPage: React.FC = () => {
         )}
       </div>
 
-      {/* 查看封面弹窗 */}
-      <Modal state={coverModalState}>
-        <Modal.Backdrop variant="blur">
-          <Modal.Container placement="center">
-            <Modal.Dialog
-              className="bg-transparent shadow-none p-0 rounded-xl sm:w-auto sm:h-auto sm:max-w-5xl 
-              sm:max-h-[90vh] sm:rounded-2xl "
-            >
-              <Modal.CloseTrigger />
-
-              {/* 封面图片展示区：按原比例 */}
-              <Modal.Body className="flex-1 flex items-center justify-center p-0">
-                {coverUrl ? (
-                  <img
-                    src={coverUrl}
-                    alt={previewCoverVideo?.name || 'Cover'}
-                    className="w-auto h-auto object-contain select-none"
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-foreground-muted gap-2 py-16">
-                    <Icon icon="lucide:image-off" className="size-10" />
-                    <span className="text-xs">{t('videos.noCover')}</span>
-                  </div>
-                )}
-              </Modal.Body>
-            </Modal.Dialog>
-          </Modal.Container>
-        </Modal.Backdrop>
-      </Modal>
+      {/* 封面 3D 卡片翻转放大预览层 */}
+      <CoverFlipPreview source={coverFlipSource} onClosed={handleCoverPreviewClosed} />
 
       {/* 隐藏视频确认弹窗 */}
       <ConfirmModal

@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { Clip } from '@/types/clip';
 import { Video } from '@/types/video';
 import { CoverflowMovie, VIEW_STATES, ViewMode, ViewState } from '../types';
 import { BookTransitionManager } from './bookTransitionManager';
@@ -34,6 +35,7 @@ export class CoverflowScene {
   private onMovieChange?: (movie: CoverflowMovie | null, index: number, total: number) => void;
   private onStateChange?: (state: ViewState) => void;
   private onPlayVideo?: (videoId: string) => void;
+  private onPlayClip?: (videoId: string, clip: Clip) => void;
   private onCoverOpenChange?: (isOpen: boolean) => void;
   private currentLoadSession = 0;
 
@@ -148,19 +150,22 @@ export class CoverflowScene {
    * @param onStateChange 视图状态变更回调
    * @param onPlayVideo 播放视频回调
    * @param onCoverOpenChange 封面展开状态变更回调
+   * @param onPlayClip 播放精选片段回调
    */
   constructor(
     canvasElement: HTMLCanvasElement,
     onMovieChange?: (movie: CoverflowMovie | null, index: number, total: number) => void,
     onStateChange?: (state: ViewState) => void,
     onPlayVideo?: (videoId: string) => void,
-    onCoverOpenChange?: (isOpen: boolean) => void
+    onCoverOpenChange?: (isOpen: boolean) => void,
+    onPlayClip?: (videoId: string, clip: Clip) => void
   ) {
     this.canvas = canvasElement;
     this.onMovieChange = onMovieChange;
     this.onStateChange = onStateChange;
     this.onPlayVideo = onPlayVideo;
     this.onCoverOpenChange = onCoverOpenChange;
+    this.onPlayClip = onPlayClip;
 
     this.cardManager = new CardManager();
     this.bookTransitionManager = new BookTransitionManager();
@@ -267,7 +272,7 @@ export class CoverflowScene {
       this.scene.background = targetBg.clone();
     }
     this.cardManager.setTheme(themeMode);
-    this.bookTransitionManager.invalidateTextureCache();
+    this.bookTransitionManager.setTheme(themeMode, this.isNarrowLayout(), this.renderer);
     this.requestRender();
   }
 
@@ -1173,10 +1178,11 @@ export class CoverflowScene {
     const wasHovering = this.isHoveringCover;
     this.isPointerOnCanvas = false;
     this.isHoveringCover = false;
+    const clipHoverCleared = this.bookTransitionManager.clearClipHover();
     if (!this.isDragging && !this.isZoomDragging) {
       this.setCanvasCursor('default');
     }
-    if ((this.loopScroll && wasHovering) || this.bookTransitionManager.isCoverOpen) {
+    if ((this.loopScroll && wasHovering) || this.bookTransitionManager.isCoverOpen || clipHoverCleared) {
       this.requestRender();
     }
   }
@@ -1218,10 +1224,9 @@ export class CoverflowScene {
           this.requestRender();
           return;
         }
-        const prevHoveredDisc = this.bookTransitionManager.isHoveringDisc;
-        const isOverDisc = this.bookTransitionManager.handlePointerMove(this.raycaster);
-        this.setCanvasCursor(isOverDisc ? 'pointer' : 'default');
-        if (isOverDisc || prevHoveredDisc !== isOverDisc) {
+        const hover = this.bookTransitionManager.handlePointerMove(this.raycaster);
+        this.setCanvasCursor(hover.isOverDisc || hover.isOverClip ? 'pointer' : 'default');
+        if (hover.isOverDisc || hover.hoverChanged) {
           this.requestRender();
         }
         return;
@@ -1287,7 +1292,7 @@ export class CoverflowScene {
 
     this.refreshCanvasRect();
 
-    // 展开状态下的点击分发：点击光盘播放，点击光盘以外其区域均恢复原状
+    // 展开状态下的点击分发：点击光盘播放视频，点击左页精选片段跳转片段流，点击封面其余区域不关闭，仅点击外部空白区域合上封面
     if (this.bookTransitionManager.isCoverOpen) {
       if (this.bookTransitionManager.consumeDiscDrag()) {
         return;
@@ -1295,8 +1300,8 @@ export class CoverflowScene {
 
       this.updateRaycasterFromPointer(e.clientX, e.clientY);
 
-      const hitType = this.bookTransitionManager.handleClick(this.raycaster);
-      if (hitType === 'disc') {
+      const hitResult = this.bookTransitionManager.handleClick(this.raycaster);
+      if (hitResult.type === 'disc') {
         const currentMovie = this.cardManager.getMovies()[this.selectedIndex];
         if (currentMovie && this.onPlayVideo) {
           this.onPlayVideo(currentMovie.id);
@@ -1304,7 +1309,12 @@ export class CoverflowScene {
           this.bookTransitionManager.playFromOpened();
           this.requestRender();
         }
-      } else {
+      } else if (hitResult.type === 'clip') {
+        const currentMovie = this.cardManager.getMovies()[this.selectedIndex];
+        if (currentMovie && this.onPlayClip) {
+          this.onPlayClip(currentMovie.id, hitResult.clip);
+        }
+      } else if (hitResult.type === 'outside') {
         this.closeCover();
       }
       return;

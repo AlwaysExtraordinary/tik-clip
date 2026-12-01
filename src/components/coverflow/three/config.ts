@@ -229,26 +229,6 @@ export const BOOK_ANIM_CONFIG = {
     sheenOpacity: 0.22, // 光盘微彩光反射强度 (0.0 ~ 1.0)
   },
 
-  // 内页影片典藏排版文字位置与尺寸
-  typography: {
-    titleY: 600, // 影片标题中心 Y 坐标 (px)
-    titleFontSize: 22, // 影片标题字号 (px)
-    actorY: 635, // 演员标签 Y 坐标 (px)
-    actorValueY: 656, // 演员正文 Y 坐标 (px)
-    categoryY: 692, // 类别标签 Y 坐标 (px)
-    categoryValueY: 713, // 类别正文 Y 坐标 (px)
-    singleMetaY: 650, // 仅单项元数据时的标签 Y 坐标 (px)
-    singleMetaValueY: 673, // 仅单项元数据时的正文 Y 坐标 (px)
-    metaLabelFontSize: 13, // 演员/类别标签字号 (px)
-    metaValueFontSize: 14, // 演员/类别正文字号 (px)
-    metaFontSize: 14, // 演员/类别元数据字号 (px)
-    descHeaderY: 600, // 左内页简介标题 Y 坐标 (px)
-    descHeaderFontSize: 15, // 左内页简介标题字号 (px)
-    descContentY: 638, // 左内页简介正文起始 Y 坐标 (px)
-    descContentFontSize: 13, // 左内页简介正文字号 (px)
-    descLineHeight: 23, // 左内页简介正文行高 (px)
-  },
-
   // 封面后撤与渐隐参数 (在光盘飞出快结束时触发)
   retreat: {
     preFlipDuration: 300, // 播放前若处于背面，翻转回正面的过渡时长 (毫秒)
