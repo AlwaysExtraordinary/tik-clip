@@ -114,6 +114,8 @@ export class CoverflowScene {
 
   // 动画与生命周期
   private animId: number | null = null;
+  private prewarmTimerId: number | null = null;
+  private prewarmIdleId: number | null = null;
   private lastFrameTime: number | null = null;
   private needsRender = true;
   private isDestroyed = false;
@@ -182,8 +184,9 @@ export class CoverflowScene {
     this.onStateChange?.(this.state);
   }
 
-  // 请求渲染下一帧（若当前处于休眠状态则立即唤醒 rAF 循环）
+  // 请求渲染下一帧（若当前处于休眠状态则立即唤醒 rAF 循环，同时中止后台空闲预热以避免抢占动画帧）
   private requestRender(): void {
+    this.cancelBookPrewarm();
     this.needsRender = true;
     if (!this.isDestroyed && !this.isPaused && this.animId === null) {
       this.lastFrameTime = null;
@@ -264,6 +267,7 @@ export class CoverflowScene {
       this.scene.background = targetBg.clone();
     }
     this.cardManager.setTheme(themeMode);
+    this.bookTransitionManager.invalidateTextureCache();
     this.requestRender();
   }
 
@@ -403,10 +407,96 @@ export class CoverflowScene {
     return this.state;
   }
 
+  // 取消待执行的封面展开贴图空闲预热任务
+  private cancelBookPrewarm(): void {
+    if (this.prewarmTimerId !== null) {
+      window.clearTimeout(this.prewarmTimerId);
+      this.prewarmTimerId = null;
+    }
+    if (this.prewarmIdleId !== null && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(this.prewarmIdleId);
+      this.prewarmIdleId = null;
+    }
+  }
+
+  // 在详情聚焦态动画完全静止休眠后，按空闲时间片分步预上传相邻卡片纹理与当前影片展开贴图
+  private scheduleBookPrewarm(): void {
+    this.cancelBookPrewarm();
+    if (
+      this.isDestroyed ||
+      this.isPaused ||
+      this.animId !== null ||
+      this.state !== VIEW_STATES.DETAIL ||
+      this.bookTransitionManager.isCoverOpen ||
+      this.bookTransitionManager.isTransitioning
+    ) {
+      return;
+    }
+
+    const scheduleNextSlice = (task: () => void) => {
+      if (typeof window.requestIdleCallback === 'function') {
+        this.prewarmIdleId = window.requestIdleCallback(task, { timeout: 500 });
+      } else {
+        this.prewarmTimerId = window.setTimeout(task, 32);
+      }
+    };
+
+    const runStep = () => {
+      this.prewarmIdleId = null;
+      this.prewarmTimerId = null;
+      if (
+        this.isDestroyed ||
+        this.isPaused ||
+        this.animId !== null ||
+        this.state !== VIEW_STATES.DETAIL ||
+        this.bookTransitionManager.isCoverOpen ||
+        this.bookTransitionManager.isTransitioning
+      ) {
+        return;
+      }
+
+      const meshes = this.cardManager.getCardMeshes();
+      const movies = this.cardManager.getMovies();
+
+      // 优先步骤：提前将相邻下一张/上一张卡片的封面与倒影纹理上传至 GPU，彻底消除切卡首帧卡顿
+      const nextMesh = meshes[this.selectedIndex + 1];
+      if (this.cardManager.preuploadMeshTextures(nextMesh, this.renderer)) {
+        scheduleNextSlice(runStep);
+        return;
+      }
+      const prevMesh = meshes[this.selectedIndex - 1];
+      if (this.cardManager.preuploadMeshTextures(prevMesh, this.renderer)) {
+        scheduleNextSlice(runStep);
+        return;
+      }
+
+      // 后续步骤：每次空闲最多生成并上传 1 张当前影片的展开贴图
+      const currentMovie = movies[this.selectedIndex];
+      const selectedMesh = meshes[this.selectedIndex];
+      const hasMore = this.bookTransitionManager.prewarmStep(
+        currentMovie,
+        selectedMesh,
+        this.currentThemeMode,
+        this.isNarrowLayout(),
+        this.renderer
+      );
+      if (hasMore) {
+        scheduleNextSlice(runStep);
+      }
+    };
+
+    // 动画进入休眠后稍作缓冲再启动增量预热，确保连续切卡期间零后台抢占
+    this.prewarmTimerId = window.setTimeout(() => {
+      this.prewarmTimerId = null;
+      scheduleNextSlice(runStep);
+    }, 120);
+  }
+
   // 暂停动画渲染循环
   public pause(): void {
     this.isPaused = true;
     this.needsRender = false;
+    this.cancelBookPrewarm();
     this.autoScrollSpeedFactor = 0;
     this.lastTrackpadScrollTime = 0;
     this.activePointerId = null;
@@ -448,11 +538,15 @@ export class CoverflowScene {
    */
   public updateMovie(updatedVideo: Video): void {
     this.cardManager.updateMovie(updatedVideo);
+    this.bookTransitionManager.invalidateTextureCache();
     this.emitCurrentMovieChange();
+    this.requestRender();
   }
 
   // 清空所有卡片网格缓存
   public clearCache(): void {
+    this.cancelBookPrewarm();
+    this.bookTransitionManager.invalidateTextureCache();
     this.cardManager.clearCache();
   }
 
@@ -473,6 +567,11 @@ export class CoverflowScene {
       (foundIdx === -1 || movieList.length === 0 || targetIndex !== undefined);
 
     if (shouldResetToList) {
+      this.cancelBookPrewarm();
+      if (this.bookTransitionManager.isCoverOpen || this.bookTransitionManager.isTransitioning) {
+        const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
+        this.bookTransitionManager.reset(selectedMesh, this.scene);
+      }
       this.state = VIEW_STATES.LIST;
       this.savedListScrollIndex = null;
       this.initialDetailIndex = null;
@@ -1570,6 +1669,10 @@ export class CoverflowScene {
 
       if (this.state === VIEW_STATES.LIST) {
         mesh.visible = true;
+        mesh.detailFadeMode = null;
+        if ((mesh.cardOpacity ?? 1) < 1) {
+          this.cardManager.setCardOpacity(mesh, 1);
+        }
         currentCircularRel = isLoopActive ? dx : undefined;
 
         targetX = dx * currentSpacing;
@@ -1578,6 +1681,10 @@ export class CoverflowScene {
         targetRotY = listTargetRotY;
       } else if (this.state === VIEW_STATES.EXPANDED) {
         mesh.visible = true;
+        mesh.detailFadeMode = null;
+        if ((mesh.cardOpacity ?? 1) < 1) {
+          this.cardManager.setCardOpacity(mesh, 1);
+        }
         let expandedRel = isLoopActive
           ? this.getCircularDelta(i, this.selectedIndex, loopPeriod)
           : i - this.selectedIndex;
@@ -1628,6 +1735,8 @@ export class CoverflowScene {
               detailTargetScale * 0.75,
               detailTargetScale * 0.75
             );
+            mesh.detailFadeMode = 'in';
+            this.cardManager.setCardOpacity(mesh, 0);
           } else if (this.transitionDirection === 'prev') {
             mesh.position.set(detailTargetX - 4.8, detailTargetY, detailTargetZ - 0.6);
             mesh.rotation.set(0, -Math.PI / 10, 0);
@@ -1636,6 +1745,11 @@ export class CoverflowScene {
               detailTargetScale * 0.75,
               detailTargetScale * 0.75
             );
+            mesh.detailFadeMode = 'in';
+            this.cardManager.setCardOpacity(mesh, 0);
+          } else if (mesh.detailFadeMode !== 'in') {
+            mesh.detailFadeMode = null;
+            this.cardManager.setCardOpacity(mesh, 1);
           }
         } else {
           const isPrevExiting = this.transitionDirection === 'next' && i === this.selectedIndex - 1;
@@ -1643,6 +1757,7 @@ export class CoverflowScene {
 
           if (isPrevExiting) {
             mesh.visible = true;
+            mesh.detailFadeMode = 'out';
             targetX = detailTargetX - 4.8;
             targetY = detailTargetY;
             targetZ = detailTargetZ - 0.6;
@@ -1650,16 +1765,34 @@ export class CoverflowScene {
             targetScale = detailTargetScale * 0.75;
           } else if (isNextExiting) {
             mesh.visible = true;
+            mesh.detailFadeMode = 'out';
             targetX = detailTargetX + 4.8;
             targetY = detailTargetY;
             targetZ = detailTargetZ - 0.6;
             targetRotY = Math.PI / 10;
+            targetScale = detailTargetScale * 0.75;
+          } else if (
+            !immediate &&
+            mesh.visible &&
+            mesh.detailFadeMode === 'out' &&
+            (mesh.cardOpacity ?? 1) > 0.02
+          ) {
+            // 连续快速切卡时，保留已在退场中的历史卡片继续滑出并平滑渐隐完，杜绝瞬间闪消
+            const exitDir = mesh.position.x <= detailTargetX ? -1 : 1;
+            targetX = detailTargetX + exitDir * 4.8;
+            targetY = detailTargetY;
+            targetZ = detailTargetZ - 0.6;
+            targetRotY = exitDir * (Math.PI / 10);
             targetScale = detailTargetScale * 0.75;
           } else {
             const detailRel = isLoopActive
               ? this.getCircularDelta(i, this.selectedIndex, loopPeriod)
               : i - this.selectedIndex;
             mesh.visible = false;
+            mesh.detailFadeMode = null;
+            if ((mesh.cardOpacity ?? 1) < 1) {
+              this.cardManager.setCardOpacity(mesh, 1);
+            }
             targetX = detailRel * 8.0;
             targetY = 0;
             targetZ = -15;
@@ -1730,6 +1863,10 @@ export class CoverflowScene {
         mesh.rotation.y = mesh.targetRotationY;
         mesh.rotation.x = mesh.targetRotationX;
         mesh.scale.set(targetScale, targetScale, targetScale);
+        mesh.detailFadeMode = null;
+        if ((mesh.cardOpacity ?? 1) < 1) {
+          this.cardManager.setCardOpacity(mesh, 1);
+        }
         if (!this.bookTransitionManager.isCoverOpen && isCircularState) {
           mesh.visible = Math.abs(mesh.position.x) <= cullHalfWidth;
         }
@@ -1972,13 +2109,38 @@ export class CoverflowScene {
       }
 
       if (isDetailState) {
-        if (mesh.userData.index !== this.selectedIndex) {
-          if (Math.abs(mesh.position.x - this.currentDetailTargetX) > 4.2) {
+        const distFromCenter = Math.abs(mesh.position.x - this.currentDetailTargetX);
+        if (mesh.userData.index === this.selectedIndex) {
+          if (mesh.detailFadeMode === 'in') {
+            if (distFromCenter <= 0.15) {
+              mesh.detailFadeMode = null;
+              this.cardManager.setCardOpacity(mesh, 1);
+            } else {
+              const inProgress = 1 - Math.min(Math.max((distFromCenter - 0.6) / 4.2, 0), 1);
+              this.cardManager.setCardOpacity(mesh, Math.pow(inProgress, 0.75));
+              hasActiveMotion = true;
+            }
+          }
+        } else {
+          // 退场卡片随向左/右滑出距离平滑渐隐至完全透明后再隐藏，消除突然闪消
+          const fadeEndDist = 4.4;
+          const outProgress = Math.min(Math.max(distFromCenter / fadeEndDist, 0), 1);
+          const fadeOpacity = Math.pow(1 - outProgress, 1.8);
+          if (fadeOpacity <= 0.012 || distFromCenter >= fadeEndDist) {
             mesh.visible = false;
+            mesh.detailFadeMode = null;
+            this.cardManager.setCardOpacity(mesh, 1);
+          } else {
+            this.cardManager.setCardOpacity(mesh, fadeOpacity);
+            hasActiveMotion = true;
           }
         }
       } else {
         mesh.visible = Math.abs(mesh.position.x) <= cullHalfWidth;
+      }
+
+      if (mesh.visible) {
+        mesh.texturesUploaded = true;
       }
     }
 
@@ -2060,6 +2222,17 @@ export class CoverflowScene {
 
     if ((hasActiveMotion || this.needsRender) && !this.isPaused && !this.isDestroyed && this.animId === null) {
       this.animId = requestAnimationFrame(this.boundAnimate);
+    } else if (
+      !hasActiveMotion &&
+      !this.needsRender &&
+      !this.isPaused &&
+      !this.isDestroyed &&
+      this.state === VIEW_STATES.DETAIL &&
+      !this.bookTransitionManager.isCoverOpen &&
+      !this.bookTransitionManager.isTransitioning
+    ) {
+      // 详情切卡动画完全静止进入休眠后，再触发空闲分步预热（相邻卡片纹理预上传 + 展开贴图缓存）
+      this.scheduleBookPrewarm();
     }
   }
 
@@ -2107,7 +2280,7 @@ export class CoverflowScene {
     this.updateCardPositions(isImmediate);
 
     const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
-    this.bookTransitionManager.onResize(selectedMesh, this.isMobile);
+    this.bookTransitionManager.onResize(this.camera, selectedMesh, this.isMobile, this.renderer);
 
     const pixelRatio = this.renderer.getPixelRatio();
     const physicalWidth = Math.floor(width * pixelRatio);
@@ -2125,7 +2298,12 @@ export class CoverflowScene {
    * @param options 过渡参数与完成回调
    */
   public playBookOpenTransition(options: BookOpenTransitionOptions): void {
+    this.cancelBookPrewarm();
     const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
+    if (selectedMesh) {
+      selectedMesh.detailFadeMode = null;
+      this.cardManager.setCardOpacity(selectedMesh, 1);
+    }
     this.bookTransitionManager.play(
       options,
       selectedMesh,
@@ -2133,6 +2311,7 @@ export class CoverflowScene {
       this.currentThemeMode,
       this.scene,
       this.hideCardsForTransition,
+      this.isNarrowLayout(),
       this.renderer
     );
     this.requestRender();
@@ -2140,6 +2319,7 @@ export class CoverflowScene {
 
   // 重置书本翻开展开状态，安全卸载 3D 装配体
   public resetBookOpenTransition(): void {
+    this.cancelBookPrewarm();
     const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
     this.bookTransitionManager.reset(selectedMesh, this.scene);
 
@@ -2153,6 +2333,7 @@ export class CoverflowScene {
 
   // 打开当前选中卡片的封面并展开停留
   public openCover(): void {
+    this.cancelBookPrewarm();
     this.resetWheelGestureState();
     if (this.state !== VIEW_STATES.DETAIL) {
       this.setState(VIEW_STATES.DETAIL);
@@ -2161,6 +2342,9 @@ export class CoverflowScene {
     const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
     if (!currentMovie || !selectedMesh) return;
 
+    selectedMesh.detailFadeMode = null;
+    this.cardManager.setCardOpacity(selectedMesh, 1);
+
     this.bookTransitionManager.openCover(
       { movie: currentMovie },
       selectedMesh,
@@ -2168,6 +2352,7 @@ export class CoverflowScene {
       this.currentThemeMode,
       this.scene,
       this.hideCardsForTransition,
+      this.isNarrowLayout(),
       this.renderer
     );
     this.requestRender();
@@ -2176,7 +2361,8 @@ export class CoverflowScene {
   // 关闭展开的封面
   public closeCover(): void {
     this.resetWheelGestureState();
-    this.bookTransitionManager.closeCover();
+    const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
+    this.bookTransitionManager.closeCover(selectedMesh);
     this.requestRender();
   }
 
@@ -2188,6 +2374,7 @@ export class CoverflowScene {
   // 完全销毁场景并释放全部 WebGL 资源
   public destroy(): void {
     this.isDestroyed = true;
+    this.cancelBookPrewarm();
     this.bookTransitionManager.destroy(this.scene);
     this.boundaryBounceOffset = 0;
     this.boundaryBounceVelocity = 0;

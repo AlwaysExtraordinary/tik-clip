@@ -7,6 +7,9 @@
 import * as THREE from 'three';
 import { CoverflowMovie } from '../types';
 
+/** 详情模式切卡淡入淡出状态 */
+export type DetailFadeMode = 'in' | 'out' | null;
+
 /** 拓展带有平滑插值目标属性与倒影关联的卡片 Mesh */
 export interface CardMesh extends THREE.Mesh {
   targetPosition: THREE.Vector3;
@@ -15,6 +18,11 @@ export interface CardMesh extends THREE.Mesh {
   targetScale: number;
   lastCircularRel?: number;
   lastReflectionOpacity?: number;
+  cardOpacity?: number;
+  detailFadeMode?: DetailFadeMode;
+  texturesUploaded?: boolean;
+  edgeMaterial?: THREE.MeshBasicMaterial;
+  reflectionEdgeMaterial?: THREE.MeshBasicMaterial;
   reflectionMesh?: THREE.Mesh;
   reflectionMaterials?: THREE.MeshBasicMaterial[];
   userData: {

@@ -279,7 +279,13 @@ export class DiscHoverEffect {
     this.isDragging = false;
   }
 
-  // 停止悬停与拖拽，为闭合过渡做准备（保留当前自旋角度供闭合动画平滑插值）
+  // 同步展开结束后的初始光盘自旋角度（如窄屏滑出伴随的自然微自旋），避免进入悬停态时跳变
+  public syncInitialRotation(rotationZ: number): void {
+    this.currentRotationZ = rotationZ;
+    this.angularVelocity = 0;
+  }
+
+  // 停止悬停与拖拽，为闭合或起飞过渡做准备（保留当前网格姿态供后续动画无缝衔接）
   public stopHover(): void {
     this.isHovered = false;
     this.isDragging = false;
@@ -337,19 +343,21 @@ export class DiscHoverEffect {
       discMesh.rotation.z = this.currentRotationZ;
     }
 
+    const safeLerp = clamp(lerpSpeed, 0.01, 0.95);
+
     // 2. Z 轴浮起平滑插值（逼近阈值时直接收敛，避免无限微抖）
     const liftDiff = this.targetLiftZ - this.currentLiftZ;
     this.currentLiftZ =
-      Math.abs(liftDiff) > 0.0001 ? this.currentLiftZ + liftDiff * lerpSpeed : this.targetLiftZ;
+      Math.abs(liftDiff) > 0.0001 ? this.currentLiftZ + liftDiff * safeLerp : this.targetLiftZ;
 
     // 3. 3D 微倾角平滑插值
     const tiltXDiff = this.targetTiltX - this.currentTiltX;
     this.currentTiltX =
-      Math.abs(tiltXDiff) > 0.0001 ? this.currentTiltX + tiltXDiff * lerpSpeed : this.targetTiltX;
+      Math.abs(tiltXDiff) > 0.0001 ? this.currentTiltX + tiltXDiff * safeLerp : this.targetTiltX;
 
     const tiltYDiff = this.targetTiltY - this.currentTiltY;
     this.currentTiltY =
-      Math.abs(tiltYDiff) > 0.0001 ? this.currentTiltY + tiltYDiff * lerpSpeed : this.targetTiltY;
+      Math.abs(tiltYDiff) > 0.0001 ? this.currentTiltY + tiltYDiff * safeLerp : this.targetTiltY;
 
     discMesh.rotation.x = this.currentTiltX;
     discMesh.rotation.y = this.currentTiltY;
@@ -373,13 +381,13 @@ export class DiscHoverEffect {
       const shadowOpDiff = this.targetShadowOpacity - this.currentShadowOpacity;
       this.currentShadowOpacity =
         Math.abs(shadowOpDiff) > 0.0001
-          ? this.currentShadowOpacity + shadowOpDiff * lerpSpeed
+          ? this.currentShadowOpacity + shadowOpDiff * safeLerp
           : this.targetShadowOpacity;
 
       const shadowScaleDiff = this.targetShadowScale - this.currentShadowScale;
       this.currentShadowScale =
         Math.abs(shadowScaleDiff) > 0.0001
-          ? this.currentShadowScale + shadowScaleDiff * lerpSpeed
+          ? this.currentShadowScale + shadowScaleDiff * safeLerp
           : this.targetShadowScale;
 
       const mat = shadowMesh.material as THREE.MeshBasicMaterial;

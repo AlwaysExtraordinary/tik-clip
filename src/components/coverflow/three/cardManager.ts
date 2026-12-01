@@ -26,7 +26,6 @@ export class CardManager {
   private reflectionGeometry!: THREE.BoxGeometry;
   private reflectionAlphaMap!: THREE.CanvasTexture;
   private plasticEdgeMat!: THREE.MeshBasicMaterial;
-  private reflectionPlasticEdgeMat!: THREE.MeshBasicMaterial;
 
   private reflectionBaseOpacity: number = REFLECTION_CONFIG.opacityDark;
 
@@ -82,18 +81,9 @@ export class CardManager {
     this.reflectionAlphaMap.minFilter = THREE.LinearFilter;
     this.reflectionAlphaMap.magFilter = THREE.LinearFilter;
 
-    // 3. 塑料边框材质
+    // 3. 塑料边框默认材质（用于书本展开装配体参考色及主题色源）
     this.plasticEdgeMat = new THREE.MeshBasicMaterial({
       color: THEME_CONFIG.plasticEdgeDark,
-    });
-
-    this.reflectionPlasticEdgeMat = new THREE.MeshBasicMaterial({
-      color: THEME_CONFIG.plasticEdgeDark,
-      alphaMap: this.reflectionAlphaMap,
-      transparent: true,
-      opacity: this.reflectionBaseOpacity,
-      depthWrite: true,
-      alphaTest: 0.001,
     });
   }
 
@@ -135,18 +125,25 @@ export class CardManager {
         t.magFilter = THREE.LinearFilter;
       });
 
-      // 立方体 6 面材质映射
+      // 立方体 6 面材质映射（每张卡片持有独立边框材质，避免单卡淡入淡出污染其他卡片）
+      const cardEdgeMat = new THREE.MeshBasicMaterial({
+        color: this.plasticEdgeMat.color.getHex(),
+      });
       const materials: THREE.Material[] = [
-        this.plasticEdgeMat,
+        cardEdgeMat,
         new THREE.MeshBasicMaterial({ map: spineTex }),
-        this.plasticEdgeMat,
-        this.plasticEdgeMat,
+        cardEdgeMat,
+        cardEdgeMat,
         new THREE.MeshBasicMaterial({ map: frontTex }),
         new THREE.MeshBasicMaterial({ map: backTex }),
       ];
 
       const mesh = new THREE.Mesh(this.boxGeometry, materials) as unknown as CardMesh;
       mesh.userData = { index, movie };
+      mesh.edgeMaterial = cardEdgeMat;
+      mesh.cardOpacity = 1;
+      mesh.detailFadeMode = null;
+      mesh.texturesUploaded = false;
 
       // 为倒影生成带有微磨砂高斯模糊的材质纹理
       const spineBlurRadius = Math.max(1, Math.round(REFLECTION_CONFIG.blurRadius * 0.5));
@@ -165,9 +162,17 @@ export class CardManager {
         t.magFilter = THREE.LinearFilter;
       });
 
-      // 倒影 6 面材质映射
+      // 倒影 6 面材质映射（独立边框倒影材质，确保双卡交替淡出/淡入时倒影透明度互不干扰）
+      const cardReflectionEdgeMat = new THREE.MeshBasicMaterial({
+        color: this.plasticEdgeMat.color.getHex(),
+        alphaMap: this.reflectionAlphaMap,
+        transparent: true,
+        opacity: this.reflectionBaseOpacity,
+        depthWrite: true,
+        alphaTest: 0.001,
+      });
       const reflectionMaterials: THREE.MeshBasicMaterial[] = [
-        this.reflectionPlasticEdgeMat,
+        cardReflectionEdgeMat,
         new THREE.MeshBasicMaterial({
           map: refSpineTex,
           alphaMap: this.reflectionAlphaMap,
@@ -176,8 +181,8 @@ export class CardManager {
           depthWrite: true,
           alphaTest: 0.001,
         }),
-        this.reflectionPlasticEdgeMat,
-        this.reflectionPlasticEdgeMat,
+        cardReflectionEdgeMat,
+        cardReflectionEdgeMat,
         new THREE.MeshBasicMaterial({
           map: refFrontTex,
           alphaMap: this.reflectionAlphaMap,
@@ -207,6 +212,7 @@ export class CardManager {
 
       mesh.reflectionMesh = reflectionMesh;
       mesh.reflectionMaterials = reflectionMaterials;
+      mesh.reflectionEdgeMaterial = cardReflectionEdgeMat;
       mesh.lastReflectionOpacity = this.reflectionBaseOpacity;
 
       mesh.targetPosition = new THREE.Vector3();
@@ -265,20 +271,88 @@ export class CardManager {
       ? REFLECTION_CONFIG.opacityDark
       : REFLECTION_CONFIG.opacityLight;
 
-    if (this.reflectionPlasticEdgeMat) {
-      this.reflectionPlasticEdgeMat.color.set(plasticColor);
-      this.reflectionPlasticEdgeMat.opacity = this.reflectionBaseOpacity;
-    }
-
-    // 同步更新缓存中所有网格的倒影材质透明度
+    // 同步更新缓存中所有网格的边框配色与倒影材质透明度
     this.meshCache.forEach((mesh) => {
-      mesh.lastReflectionOpacity = this.reflectionBaseOpacity;
+      if (mesh.edgeMaterial) {
+        mesh.edgeMaterial.color.set(plasticColor);
+      }
+      if (mesh.reflectionEdgeMaterial) {
+        mesh.reflectionEdgeMaterial.color.set(plasticColor);
+      }
+      const fade = mesh.cardOpacity ?? 1;
+      const effectiveOpacity = this.reflectionBaseOpacity * fade;
+      mesh.lastReflectionOpacity = effectiveOpacity;
       if (mesh.reflectionMaterials) {
-        mesh.reflectionMaterials[1].opacity = this.reflectionBaseOpacity;
-        mesh.reflectionMaterials[4].opacity = this.reflectionBaseOpacity;
-        mesh.reflectionMaterials[5].opacity = this.reflectionBaseOpacity;
+        mesh.reflectionMaterials[0].opacity = effectiveOpacity;
+        mesh.reflectionMaterials[1].opacity = effectiveOpacity;
+        mesh.reflectionMaterials[4].opacity = effectiveOpacity;
+        mesh.reflectionMaterials[5].opacity = effectiveOpacity;
       }
     });
+  }
+
+  /**
+   * 平滑设置单张卡片本体的不透明度（用于详情模式切卡退场渐隐与入场渐显）
+   * @param mesh 目标卡片网格
+   * @param opacity 不透明度 [0, 1]
+   */
+  public setCardOpacity(mesh: CardMesh, opacity: number): void {
+    const clamped = Math.max(0, Math.min(1, opacity));
+    const prev = mesh.cardOpacity ?? 1;
+    if (Math.abs(prev - clamped) < 0.002 && (clamped !== 1 || prev === 1)) {
+      return;
+    }
+    mesh.cardOpacity = clamped;
+
+    const isTransparent = clamped < 0.999;
+    const mats = mesh.material as THREE.MeshBasicMaterial[];
+    if (!Array.isArray(mats)) return;
+
+    // 仅遍历去重后的 4 个材质槽位（0/2/3 共用 cardEdgeMat）
+    const uniqueIndices = [0, 1, 4, 5];
+    for (let i = 0; i < uniqueIndices.length; i++) {
+      const mat = mats[uniqueIndices[i]];
+      if (!mat) continue;
+      mat.opacity = clamped;
+      if (mat.transparent !== isTransparent) {
+        mat.transparent = isTransparent;
+        mat.depthWrite = !isTransparent;
+        // Three.js 在 transparent 状态切换时会变更 #define OPAQUE，需标记 needsUpdate 以切换到对应缓存着色器
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * 在空闲帧预上传单张卡片及其倒影的纹理至 GPU，消除详情首次切卡时的纹理上传与 Mipmap 生成卡顿
+   * @param mesh 目标卡片网格
+   * @param renderer Three.js WebGLRenderer 实例
+   * @returns 本次是否实际执行了上传
+   */
+  public preuploadMeshTextures(
+    mesh: CardMesh | undefined,
+    renderer: THREE.WebGLRenderer
+  ): boolean {
+    if (!mesh || mesh.texturesUploaded) return false;
+
+    const uploadFromMaterials = (mats: THREE.Material[] | THREE.Material) => {
+      if (!Array.isArray(mats)) return;
+      const seen = new Set<THREE.Texture>();
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i];
+        if (mat instanceof THREE.MeshBasicMaterial && mat.map && !seen.has(mat.map)) {
+          seen.add(mat.map);
+          renderer.initTexture(mat.map);
+        }
+      }
+    };
+
+    uploadFromMaterials(mesh.material);
+    if (mesh.reflectionMaterials) {
+      uploadFromMaterials(mesh.reflectionMaterials);
+    }
+    mesh.texturesUploaded = true;
+    return true;
   }
 
   /**
@@ -331,10 +405,11 @@ export class CardManager {
       const mats = mesh.reflectionMaterials;
       if (!reflectionMesh || !mats) continue;
 
-      // 倒影倾斜与悬空动态淡出
+      // 倒影倾斜、悬空与本体切卡渐隐联动淡出
       const tiltFactor = Math.max(0, 1 - Math.abs(mesh.rotation.x) / 0.35);
       const heightFactor = Math.max(0, 1 - Math.max(0, mesh.position.y - 0.25) / 0.8);
-      const factor = tiltFactor * heightFactor;
+      const cardFadeFactor = mesh.cardOpacity ?? 1;
+      const factor = tiltFactor * heightFactor * cardFadeFactor;
 
       if (factor <= 0.01) {
         reflectionMesh.visible = false;
@@ -345,13 +420,11 @@ export class CardManager {
       const targetOpacity = this.reflectionBaseOpacity * factor;
       if (Math.abs((mesh.lastReflectionOpacity ?? -1) - targetOpacity) > 0.0005) {
         mesh.lastReflectionOpacity = targetOpacity;
-        // 仅写入 4 个去重后的材质槽位（0/2/3 共享 reflectionPlasticEdgeMat）
+        // 仅写入 4 个去重后的材质槽位（0/2/3 共享该卡片独立的 reflectionEdgeMaterial）
         mats[0].opacity = targetOpacity;
         mats[1].opacity = targetOpacity;
         mats[4].opacity = targetOpacity;
         mats[5].opacity = targetOpacity;
-      } else if (Math.abs(this.reflectionPlasticEdgeMat.opacity - targetOpacity) > 0.0005) {
-        this.reflectionPlasticEdgeMat.opacity = targetOpacity;
       }
 
       // 倒影前后遮挡层级排序 (Front-to-Back 逆序渲染)
@@ -372,8 +445,10 @@ export class CardManager {
     if (mesh.reflectionMesh) {
       mesh.remove(mesh.reflectionMesh);
       if (Array.isArray(mesh.reflectionMesh.material)) {
+        const disposedRefMats = new Set<THREE.Material>();
         mesh.reflectionMesh.material.forEach((mat) => {
-          if (mat !== this.reflectionPlasticEdgeMat) {
+          if (!disposedRefMats.has(mat)) {
+            disposedRefMats.add(mat);
             if ('map' in mat && mat.map) {
               (mat.map as THREE.Texture).dispose();
             }
@@ -386,8 +461,10 @@ export class CardManager {
       mesh.parent.remove(mesh);
     }
     if (Array.isArray(mesh.material)) {
+      const disposedMats = new Set<THREE.Material>();
       mesh.material.forEach((mat) => {
-        if (mat !== this.plasticEdgeMat) {
+        if (mat !== this.plasticEdgeMat && !disposedMats.has(mat)) {
+          disposedMats.add(mat);
           if ('map' in mat && mat.map) {
             (mat.map as THREE.Texture).dispose();
           }
@@ -492,7 +569,6 @@ export class CardManager {
     if (this.boxGeometry) this.boxGeometry.dispose();
     if (this.reflectionGeometry) this.reflectionGeometry.dispose();
     if (this.reflectionAlphaMap) this.reflectionAlphaMap.dispose();
-    if (this.reflectionPlasticEdgeMat) this.reflectionPlasticEdgeMat.dispose();
     if (this.plasticEdgeMat) this.plasticEdgeMat.dispose();
   }
 }
