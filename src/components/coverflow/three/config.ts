@@ -34,6 +34,10 @@ export const SCROLL_CONFIG = {
   dragFactor: 350, // 鼠标/触摸拖拽滚动阻尼系数 (数值越大拖拽位移越平缓)
   friction: 0.88, // 列表惯性滚动摩擦阻力 (数值越接近 1 滑行越远)
   followSpeed: 0.1, // 列表目标滚动位置的平滑追随速度
+  trackpadWorldGain: 1.2, // 触控板横向直驱视觉位移增益 (1.0 为与原生横向滚动 1:1 像素对齐)
+  trackpadCardSpeed: 0.55, // 触控板横向滑动期间卡片 X 轴高响应跟手系数 (60fps 基准)
+  trackpadDirectWindowMs: 180, // 触控板直驱高响应保持窗口 (毫秒)
+  trackpadAutoScrollCooldownMs: 220, // 触控板滑动结束后恢复循环自动滚动的冷却时间 (毫秒)
   autoScrollWorldSpeed: 0.75, // 循环滚动自动推进速度 (世界坐标单位/秒，各视图模式下视觉速度一致)
   autoScrollEaseOutRate: 5.0, // 鼠标悬停时自动滚动的缓出减速阻尼率 (值越小滑行停靠越柔和)
   autoScrollEaseInRate: 5.0, // 鼠标移开后自动滚动的缓入加速阻尼率
@@ -44,6 +48,14 @@ export const WHEEL_CONFIG = {
   stepThreshold: 50, // 滚轮累积滑动触发单张切卡的阻尼阈值
   stepCooldown: 180, // 滚轮切卡最小冷却时间 (毫秒，过滤惯性连跳)
   accumulatorResetTime: 300, // 滚轮静止重置累加器时间 (毫秒)
+  gestureAxisResetTime: 120, // 触控板手势轴向锁重置静默时长 (毫秒)
+  trackpadStepThreshold: 40, // 触控板横向单次切卡累加像素阈值
+  trackpadGestureEndMs: 120, // 触控板惯性尾流结束判定静默时长 (毫秒)
+  trackpadReTriggerCooldown: 140, // 触控板同向连续快扫二次触发最小冷却 (毫秒)
+  trackpadReTriggerSpikeDelta: 12, // 触控板同向二次发力相对尾流最小速度增量 (px)
+  trackpadReTriggerSpikeRatio: 2.2, // 触控板同向二次发力相对尾流谷值的放大倍率
+  lineDeltaPixels: 33, // DOM_DELTA_LINE 单行换算像素基准
+  pageDeltaPixels: 300, // DOM_DELTA_PAGE 单页换算像素基准
 } as const;
 
 /** 卡片模型基础尺寸与间距 */

@@ -137,7 +137,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
       <canvas
         ref={canvasRef}
         id="coverflow-webgl-canvas"
-        className="absolute inset-0 w-full h-full outline-none block"
+        className="absolute inset-0 w-full h-full outline-none block touch-none"
       />
     </div>
   );
