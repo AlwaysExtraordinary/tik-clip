@@ -61,6 +61,20 @@ export class DiscHoverEffect {
     return this.currentRotationZ;
   }
 
+  // 判断当前光盘悬停物理与自旋惯性是否仍在收敛变化
+  public needsAnimationFrame(): boolean {
+    if (this.isDragging || Math.abs(this.angularVelocity) > 0.0002) {
+      return true;
+    }
+    return (
+      Math.abs(this.targetLiftZ - this.currentLiftZ) > 0.0001 ||
+      Math.abs(this.targetTiltX - this.currentTiltX) > 0.0001 ||
+      Math.abs(this.targetTiltY - this.currentTiltY) > 0.0001 ||
+      Math.abs(this.targetShadowOpacity - this.currentShadowOpacity) > 0.0001 ||
+      Math.abs(this.targetShadowScale - this.currentShadowScale) > 0.0001
+    );
+  }
+
   // 消耗拖拽事件标志（若发生过有效拖拽则返回 true，用于阻止触发点击播放）
   public consumeDrag(): boolean {
     if (this.hasMovedSignificantly) {
@@ -295,21 +309,25 @@ export class DiscHoverEffect {
    * @param restPos 光盘在装配体中的静止参考位置
    * @param lerpSpeed 插值平滑速度
    * @param sheenMesh 光盘独立彩虹激光高光网格
+   * @param frameScale 当前帧相对 60FPS 基准帧的倍率 (dt * 60)
    */
   public update(
     discMesh: THREE.Mesh | null,
     shadowMesh: THREE.Mesh | null,
     restPos: THREE.Vector3,
     lerpSpeed = this.defaultLerpSpeed,
-    sheenMesh: THREE.Mesh | null = null
+    sheenMesh: THREE.Mesh | null = null,
+    frameScale = 1
   ): void {
     if (!discMesh) return;
 
-    // 1. 自旋惯性衰减物理模拟
+    // 1. 自旋惯性衰减物理模拟（按 60FPS 基准归一化，确保 60Hz / 120Hz 手感一致）
     if (!this.isDragging) {
       if (Math.abs(this.angularVelocity) > 0.0002) {
-        this.currentRotationZ += this.angularVelocity;
-        this.angularVelocity *= 0.94;
+        const decay = Math.pow(0.94, frameScale);
+        const stepFactor = (1 - decay) / (1 - 0.94);
+        this.currentRotationZ += this.angularVelocity * stepFactor;
+        this.angularVelocity *= decay;
         discMesh.rotation.z = this.currentRotationZ;
       } else {
         this.angularVelocity = 0;
@@ -319,12 +337,20 @@ export class DiscHoverEffect {
       discMesh.rotation.z = this.currentRotationZ;
     }
 
-    // 2. Z 轴浮起平滑插值
-    this.currentLiftZ += (this.targetLiftZ - this.currentLiftZ) * lerpSpeed;
+    // 2. Z 轴浮起平滑插值（逼近阈值时直接收敛，避免无限微抖）
+    const liftDiff = this.targetLiftZ - this.currentLiftZ;
+    this.currentLiftZ =
+      Math.abs(liftDiff) > 0.0001 ? this.currentLiftZ + liftDiff * lerpSpeed : this.targetLiftZ;
 
     // 3. 3D 微倾角平滑插值
-    this.currentTiltX += (this.targetTiltX - this.currentTiltX) * lerpSpeed;
-    this.currentTiltY += (this.targetTiltY - this.currentTiltY) * lerpSpeed;
+    const tiltXDiff = this.targetTiltX - this.currentTiltX;
+    this.currentTiltX =
+      Math.abs(tiltXDiff) > 0.0001 ? this.currentTiltX + tiltXDiff * lerpSpeed : this.targetTiltX;
+
+    const tiltYDiff = this.targetTiltY - this.currentTiltY;
+    this.currentTiltY =
+      Math.abs(tiltYDiff) > 0.0001 ? this.currentTiltY + tiltYDiff * lerpSpeed : this.targetTiltY;
+
     discMesh.rotation.x = this.currentTiltX;
     discMesh.rotation.y = this.currentTiltY;
 
@@ -344,9 +370,17 @@ export class DiscHoverEffect {
 
     // 5. 阴影网格动态响应
     if (shadowMesh) {
-      this.currentShadowOpacity +=
-        (this.targetShadowOpacity - this.currentShadowOpacity) * lerpSpeed;
-      this.currentShadowScale += (this.targetShadowScale - this.currentShadowScale) * lerpSpeed;
+      const shadowOpDiff = this.targetShadowOpacity - this.currentShadowOpacity;
+      this.currentShadowOpacity =
+        Math.abs(shadowOpDiff) > 0.0001
+          ? this.currentShadowOpacity + shadowOpDiff * lerpSpeed
+          : this.targetShadowOpacity;
+
+      const shadowScaleDiff = this.targetShadowScale - this.currentShadowScale;
+      this.currentShadowScale =
+        Math.abs(shadowScaleDiff) > 0.0001
+          ? this.currentShadowScale + shadowScaleDiff * lerpSpeed
+          : this.targetShadowScale;
 
       const mat = shadowMesh.material as THREE.MeshBasicMaterial;
       if (mat) {

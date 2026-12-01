@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { memo, useState, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import { Chip, Button } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
@@ -22,13 +22,8 @@ interface MovieInfoPanelProps {
  * Coverflow 视频信息展示面板组件
  * 严格展示 data.json 已有的数据（名称、类别、演员、描述），并提供播放与翻页交互
  */
-export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = ({
-  movie,
-  onPlay,
-  onOpenFolder,
-  onMovieUpdated,
-  isHidden = false,
-}) => {
+export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = memo(
+  ({ movie, onPlay, onOpenFolder, onMovieUpdated, isHidden = false }) => {
   const { t } = useTranslation();
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const directoryRef = useAppStore((s) => s.directoryRef);
@@ -77,7 +72,7 @@ export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = ({
         e.stopPropagation();
       }}
       className={cn(
-        'absolute z-20 transition-all duration-350 ease-in-out select-text',
+        'absolute z-20 transition-[opacity,transform,translate,visibility] duration-350 ease-in-out select-text',
         'bg-surface/90 backdrop-blur-xl border border-border rounded-2xl shadow-floating',
         // 移动端 / 窄容器 (< 768px: 3xl)：居中位于封面正下方抽屉式面板
         'left-1/2 -translate-x-1/2 bottom-4 w-[min(calc(100%-32px),28rem)] max-w-md max-h-[38vh] p-4 flex flex-col justify-between gap-2.5',
@@ -85,8 +80,10 @@ export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = ({
         '@3xl:left-8 @3xl:top-1/2 @3xl:-translate-y-1/2 @3xl:bottom-auto @3xl:translate-x-0 @3xl:w-80 @3xl:max-h-6/10 @3xl:p-6 @3xl:gap-4',
         // 更宽容器
         '@6xl:w-100',
-        // 隐藏状态平滑过渡
-        isHidden && 'pointer-events-none opacity-0 translate-y-full @3xl:translate-y-0'
+        // 隐藏状态平滑过渡（隐藏后置为 invisible 避免背景模糊层持续采样 WebGL 画布）
+        isHidden
+          ? 'pointer-events-none opacity-0 translate-y-full @3xl:translate-y-0 invisible'
+          : 'visible'
       )}
     >
       <div className="flex-1 min-h-0 flex flex-col gap-2">
@@ -230,5 +227,6 @@ export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = ({
         }}
       />
     </div>
-  );
-};
+    );
+  }
+);

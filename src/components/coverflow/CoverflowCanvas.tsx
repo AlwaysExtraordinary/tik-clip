@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { CoverflowScene } from './three/coverflowScene';
 import { CoverflowMovie, ViewMode, ViewState } from './types';
 
@@ -18,17 +18,18 @@ interface CoverflowCanvasProps {
  * 3D Coverflow 画布容器组件
  * 封装 WebGL Canvas 节点，自动适配容器尺寸变化，并提供生命周期安全释放机制
  */
-export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
-  onSceneReady,
-  onMovieChange,
-  onStateChange,
-  onPlayVideo,
-  onCoverOpenChange,
-  showPreview,
-  loopScroll,
-  viewMode,
-  className = '',
-}) => {
+export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
+  ({
+    onSceneReady,
+    onMovieChange,
+    onStateChange,
+    onPlayVideo,
+    onCoverOpenChange,
+    showPreview,
+    loopScroll,
+    viewMode,
+    className = '',
+  }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<CoverflowScene | null>(null);
@@ -132,13 +133,14 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = ({
     };
   }, []);
 
-  return (
-    <div ref={containerRef} className={`relative w-full h-full overflow-hidden ${className}`}>
-      <canvas
-        ref={canvasRef}
-        id="coverflow-webgl-canvas"
-        className="absolute inset-0 w-full h-full outline-none block touch-none"
-      />
-    </div>
-  );
-};
+    return (
+      <div ref={containerRef} className={`relative w-full h-full overflow-hidden ${className}`}>
+        <canvas
+          ref={canvasRef}
+          id="coverflow-webgl-canvas"
+          className="absolute inset-0 w-full h-full outline-none block touch-none"
+        />
+      </div>
+    );
+  }
+);

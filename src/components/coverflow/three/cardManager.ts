@@ -198,12 +198,16 @@ export class CardManager {
 
       const reflectionMesh = new THREE.Mesh(this.reflectionGeometry, reflectionMaterials);
       reflectionMesh.position.set(0, -CARD_CONFIG.height - REFLECTION_CONFIG.gap, 0);
+      // 倒影相对父卡片局部变换恒定，关闭自动局部矩阵计算，仅随父级自动更新世界矩阵
+      reflectionMesh.matrixAutoUpdate = false;
+      reflectionMesh.updateMatrix();
       reflectionMesh.userData = { index, movie, isReflection: true };
       reflectionMesh.raycast = () => {};
       mesh.add(reflectionMesh);
 
       mesh.reflectionMesh = reflectionMesh;
       mesh.reflectionMaterials = reflectionMaterials;
+      mesh.lastReflectionOpacity = this.reflectionBaseOpacity;
 
       mesh.targetPosition = new THREE.Vector3();
       mesh.targetRotationY = 0;
@@ -268,10 +272,11 @@ export class CardManager {
 
     // 同步更新缓存中所有网格的倒影材质透明度
     this.meshCache.forEach((mesh) => {
+      mesh.lastReflectionOpacity = this.reflectionBaseOpacity;
       if (mesh.reflectionMaterials) {
-        mesh.reflectionMaterials.forEach((mat) => {
-          mat.opacity = this.reflectionBaseOpacity;
-        });
+        mesh.reflectionMaterials[1].opacity = this.reflectionBaseOpacity;
+        mesh.reflectionMaterials[4].opacity = this.reflectionBaseOpacity;
+        mesh.reflectionMaterials[5].opacity = this.reflectionBaseOpacity;
       }
     });
   }
@@ -315,38 +320,48 @@ export class CardManager {
    * @param viewState 当前视图状态
    */
   public updateReflectionDynamics(selectedIndex: number, viewState: ViewState): void {
-    this.cardMeshes.forEach((mesh) => {
-      if (!mesh.visible) return;
+    const meshes = this.cardMeshes;
+    const isFocusedState = viewState === VIEW_STATES.EXPANDED || viewState === VIEW_STATES.DETAIL;
+
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i];
+      if (!mesh.visible) continue;
+
+      const reflectionMesh = mesh.reflectionMesh;
+      const mats = mesh.reflectionMaterials;
+      if (!reflectionMesh || !mats) continue;
 
       // 倒影倾斜与悬空动态淡出
-      if (mesh.reflectionMesh && mesh.reflectionMaterials) {
-        const tiltFactor = Math.max(0, 1 - Math.abs(mesh.rotation.x) / 0.35);
-        const heightFactor = Math.max(0, 1 - Math.max(0, mesh.position.y - 0.25) / 0.8);
-        const factor = tiltFactor * heightFactor;
-        if (factor <= 0.01) {
-          mesh.reflectionMesh.visible = false;
-        } else {
-          mesh.reflectionMesh.visible = true;
-          const targetOpacity = this.reflectionBaseOpacity * factor;
-          mesh.reflectionMaterials.forEach((mat) => {
-            mat.opacity = targetOpacity;
-          });
-        }
+      const tiltFactor = Math.max(0, 1 - Math.abs(mesh.rotation.x) / 0.35);
+      const heightFactor = Math.max(0, 1 - Math.max(0, mesh.position.y - 0.25) / 0.8);
+      const factor = tiltFactor * heightFactor;
+
+      if (factor <= 0.01) {
+        reflectionMesh.visible = false;
+        continue;
+      }
+
+      reflectionMesh.visible = true;
+      const targetOpacity = this.reflectionBaseOpacity * factor;
+      if (Math.abs((mesh.lastReflectionOpacity ?? -1) - targetOpacity) > 0.0005) {
+        mesh.lastReflectionOpacity = targetOpacity;
+        // 仅写入 4 个去重后的材质槽位（0/2/3 共享 reflectionPlasticEdgeMat）
+        mats[0].opacity = targetOpacity;
+        mats[1].opacity = targetOpacity;
+        mats[4].opacity = targetOpacity;
+        mats[5].opacity = targetOpacity;
+      } else if (Math.abs(this.reflectionPlasticEdgeMat.opacity - targetOpacity) > 0.0005) {
+        this.reflectionPlasticEdgeMat.opacity = targetOpacity;
       }
 
       // 倒影前后遮挡层级排序 (Front-to-Back 逆序渲染)
-      if (mesh.reflectionMesh && mesh.reflectionMesh.visible) {
-        if (
-          (viewState === VIEW_STATES.EXPANDED || viewState === VIEW_STATES.DETAIL) &&
-          mesh.userData.index === selectedIndex
-        ) {
-          mesh.reflectionMesh.renderOrder = 1;
-        } else {
-          const effectiveZ = mesh.position.z + mesh.position.x * Math.sin(mesh.rotation.y);
-          mesh.reflectionMesh.renderOrder = Math.max(10, Math.round(1000 - effectiveZ * 50));
-        }
+      if (isFocusedState && mesh.userData.index === selectedIndex) {
+        reflectionMesh.renderOrder = 1;
+      } else {
+        const effectiveZ = mesh.position.z + mesh.position.x * Math.sin(mesh.rotation.y);
+        reflectionMesh.renderOrder = Math.max(10, Math.round(1000 - effectiveZ * 50));
       }
-    });
+    }
   }
 
   /**

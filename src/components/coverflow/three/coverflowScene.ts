@@ -115,13 +115,22 @@ export class CoverflowScene {
   // 动画与生命周期
   private animId: number | null = null;
   private lastFrameTime: number | null = null;
+  private needsRender = true;
   private isDestroyed = false;
   private isPaused = false;
   private isMobile = false;
   private cameraTargetZ: number = CAMERA_CONFIG.baseZ;
   private currentDetailTargetX = 0.9;
 
+  // 布局尺寸与零分配复用缓存
+  private cachedCanvasRect: DOMRect | null = null;
+  private viewportWidth = 0;
+  private viewportHeight = 0;
+  private currentCursor = 'default';
+  private visibleMeshesScratch: CardMesh[] = [];
+
   // 事件解绑句柄
+  private boundAnimate: () => void;
   private boundOnResize: () => void;
   private boundOnWheel: (e: WheelEvent) => void;
   private boundOnPointerDown: (e: PointerEvent) => void;
@@ -157,6 +166,7 @@ export class CoverflowScene {
       this.onCoverOpenChange?.(isOpen);
     };
 
+    this.boundAnimate = this.animate.bind(this);
     this.boundOnResize = this.onResize.bind(this);
     this.boundOnWheel = this.onWheel.bind(this);
     this.boundOnPointerDown = this.onPointerDown.bind(this);
@@ -167,9 +177,50 @@ export class CoverflowScene {
 
     this.initThree();
     this.initEvents();
-    this.animate();
+    this.requestRender();
 
     this.onStateChange?.(this.state);
+  }
+
+  // 请求渲染下一帧（若当前处于休眠状态则立即唤醒 rAF 循环）
+  private requestRender(): void {
+    this.needsRender = true;
+    if (!this.isDestroyed && !this.isPaused && this.animId === null) {
+      this.lastFrameTime = null;
+      this.animId = requestAnimationFrame(this.boundAnimate);
+    }
+  }
+
+  // 刷新并缓存画布与父容器尺寸矩形，避免动画/交互热路径重复触发布局重排
+  private refreshCanvasRect(): DOMRect {
+    const rect = this.canvas.getBoundingClientRect();
+    this.cachedCanvasRect = rect;
+    const parent = this.canvas.parentElement;
+    const parentRect = parent ? parent.getBoundingClientRect() : rect;
+    this.viewportWidth = parentRect.width || rect.width || window.innerWidth;
+    this.viewportHeight = parentRect.height || rect.height || window.innerHeight;
+    return rect;
+  }
+
+  // 节流更新画布鼠标光标样式，跳过无变化的 DOM 属性写入
+  private setCanvasCursor(cursor: string): void {
+    if (this.currentCursor !== cursor) {
+      this.currentCursor = cursor;
+      this.canvas.style.cursor = cursor;
+    }
+  }
+
+  // 复用临时数组收集当前可见卡片网格，避免每次射线检测分配新数组
+  private collectVisibleMeshes(): CardMesh[] {
+    const meshes = this.cardManager.getCardMeshes();
+    const visible = this.visibleMeshesScratch;
+    visible.length = 0;
+    for (let i = 0; i < meshes.length; i++) {
+      if (meshes[i].visible) {
+        visible.push(meshes[i]);
+      }
+    }
+    return visible;
   }
 
   // 初始化 Three.js 场景、相机与渲染器
@@ -177,7 +228,7 @@ export class CoverflowScene {
     this.scene = new THREE.Scene();
     this.scene.background = this.bgColorDark.clone();
 
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this.refreshCanvasRect();
     const width = rect.width || window.innerWidth;
     const height = rect.height || window.innerHeight;
 
@@ -188,6 +239,7 @@ export class CoverflowScene {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
@@ -212,6 +264,7 @@ export class CoverflowScene {
       this.scene.background = targetBg.clone();
     }
     this.cardManager.setTheme(themeMode);
+    this.requestRender();
   }
 
   /**
@@ -225,6 +278,7 @@ export class CoverflowScene {
       this.setState(VIEW_STATES.LIST);
     } else {
       this.updateCardPositions();
+      this.requestRender();
     }
   }
 
@@ -264,6 +318,7 @@ export class CoverflowScene {
       // 立即同步位置，避免切换循环模式时边缘卡片跨屏飞越
       this.updateCardPositions(true);
     }
+    this.requestRender();
   }
 
   // 获取当前列表视图模式下的卡片间距
@@ -282,7 +337,7 @@ export class CoverflowScene {
    * @param z 目标平面 Z 坐标
    */
   private getVisibleHalfWidthAtZ(z: number): number {
-    const camZ = Math.max(this.cameraTargetZ || this.camera.position.z, 1.0);
+    const camZ = Math.max(this.cameraTargetZ, this.camera.position.z, 1.0);
     const dist = Math.max(camZ - z, 1.0);
     const fovRad = (this.camera.fov * Math.PI) / 180;
     return dist * Math.tan(fovRad / 2) * this.camera.aspect;
@@ -351,6 +406,7 @@ export class CoverflowScene {
   // 暂停动画渲染循环
   public pause(): void {
     this.isPaused = true;
+    this.needsRender = false;
     this.autoScrollSpeedFactor = 0;
     this.lastTrackpadScrollTime = 0;
     this.activePointerId = null;
@@ -370,7 +426,7 @@ export class CoverflowScene {
     this.isPaused = false;
     this.lastFrameTime = null;
     this.onResize();
-    this.animate();
+    this.requestRender();
   }
 
   // 通知外部选中电影变更
@@ -438,6 +494,7 @@ export class CoverflowScene {
       this.scrollIndex = 0;
       this.targetScrollIndex = 0;
       this.emitCurrentMovieChange();
+      this.requestRender();
       return;
     }
 
@@ -471,6 +528,7 @@ export class CoverflowScene {
       }
       this.updateCardPositions(true);
       this.emitCurrentMovieChange();
+      this.requestRender();
       return;
     }
 
@@ -513,6 +571,7 @@ export class CoverflowScene {
 
       this.updateCardPositions(true);
       this.emitCurrentMovieChange();
+      this.requestRender();
       return;
     }
 
@@ -581,6 +640,7 @@ export class CoverflowScene {
 
     this.updateCardPositions(true);
     this.emitCurrentMovieChange();
+    this.requestRender();
   }
 
   // 绑定交互与窗口监听
@@ -603,7 +663,10 @@ export class CoverflowScene {
    * @returns 画布视口边界矩形
    */
   private updateRaycasterFromPointer(clientX: number, clientY: number): DOMRect {
-    const rect = this.canvas.getBoundingClientRect();
+    const rect =
+      this.cachedCanvasRect && this.cachedCanvasRect.width > 0
+        ? this.cachedCanvasRect
+        : this.refreshCanvasRect();
     this.mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.mouse, this.camera);
@@ -679,7 +742,8 @@ export class CoverflowScene {
     const camZ = Math.max(this.camera.position.z || this.cameraTargetZ, 1.0);
     const fovRad = (this.camera.fov * Math.PI) / 180;
     const visibleWidth = 2 * camZ * Math.tan(fovRad / 2) * this.camera.aspect;
-    const canvasWidth = this.canvas.clientWidth || window.innerWidth || 1;
+    const canvasWidth =
+      this.cachedCanvasRect?.width || this.canvas.clientWidth || window.innerWidth || 1;
     return visibleWidth / Math.max(canvasWidth, 1);
   }
 
@@ -777,7 +841,7 @@ export class CoverflowScene {
         rect
       );
       if (hitDisc) {
-        this.canvas.style.cursor = 'grabbing';
+        this.setCanvasCursor('grabbing');
         return;
       }
     }
@@ -851,7 +915,10 @@ export class CoverflowScene {
 
       const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
       if (selectedMesh) {
-        const rect = this.canvas.getBoundingClientRect();
+        const rect =
+          this.cachedCanvasRect && this.cachedCanvasRect.width > 0
+            ? this.cachedCanvasRect
+            : this.refreshCanvasRect();
         const canvasWidth = rect.width || window.innerWidth;
         const canvasHeight = rect.height || window.innerHeight;
 
@@ -934,6 +1001,7 @@ export class CoverflowScene {
             Math.min(Math.max(count - 1, 0), this.targetScrollIndex + indexDelta)
           );
         }
+        this.requestRender();
         return;
       }
 
@@ -942,6 +1010,7 @@ export class CoverflowScene {
       if (rawDelta === 0) return;
       this.lastTrackpadScrollTime = 0;
       this.scrollVelocity += rawDelta * SCROLL_CONFIG.sensitivity;
+      this.requestRender();
       return;
     }
 
@@ -985,25 +1054,31 @@ export class CoverflowScene {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (this.activePointerId !== null) return;
 
+    this.refreshCanvasRect();
     this.activePointerId = e.pointerId;
     this.handleDragStart(e.clientX, e.clientY);
+    this.requestRender();
   }
 
   // 在列表自动滚动期间按最后指针位置检测封面是否移入静止光标下方
   private refreshHoverStateAtLastPointer(): void {
     this.updateRaycasterFromPointer(this.lastPointerClientX, this.lastPointerClientY);
-    const visibleMeshes = this.cardManager.getCardMeshes().filter((m) => m.visible);
+    const visibleMeshes = this.collectVisibleMeshes();
     const hovering = this.raycaster.intersectObjects(visibleMeshes, false).length > 0;
     this.isHoveringCover = hovering;
-    this.canvas.style.cursor = hovering ? 'pointer' : 'default';
+    this.setCanvasCursor(hovering ? 'pointer' : 'default');
   }
 
   // 指针离开画布监听
   private onPointerLeave(): void {
+    const wasHovering = this.isHoveringCover;
     this.isPointerOnCanvas = false;
     this.isHoveringCover = false;
     if (!this.isDragging && !this.isZoomDragging) {
-      this.canvas.style.cursor = 'default';
+      this.setCanvasCursor('default');
+    }
+    if ((this.loopScroll && wasHovering) || this.bookTransitionManager.isCoverOpen) {
+      this.requestRender();
     }
   }
 
@@ -1011,9 +1086,11 @@ export class CoverflowScene {
   private onPointerMove(e: PointerEvent): void {
     if (this.activePointerId === e.pointerId) {
       this.handleDragMove(e.clientX, e.clientY);
+      this.requestRender();
     }
 
     const isDirectCanvasPointer = e.target === this.canvas && e.pointerType !== 'touch';
+    const prevHoveringCover = this.isHoveringCover;
     if (isDirectCanvasPointer) {
       this.isPointerOnCanvas = true;
       this.lastPointerClientX = e.clientX;
@@ -1025,27 +1102,40 @@ export class CoverflowScene {
 
     // 光标悬停交互
     if (this.isDragging || this.isZoomDragging) {
-      this.canvas.style.cursor = 'grabbing';
+      this.setCanvasCursor('grabbing');
     } else if (!isDirectCanvasPointer) {
-      this.canvas.style.cursor = 'default';
+      this.setCanvasCursor('default');
+      if (this.loopScroll && prevHoveringCover) {
+        this.requestRender();
+      }
+    } else if (this.bookTransitionManager.isTransitioning) {
+      this.setCanvasCursor('default');
     } else {
       this.updateRaycasterFromPointer(e.clientX, e.clientY);
 
       if (this.bookTransitionManager.isCoverOpen) {
         if (this.bookTransitionManager.isDraggingDisc) {
-          this.canvas.style.cursor = 'grabbing';
+          this.setCanvasCursor('grabbing');
+          this.requestRender();
           return;
         }
+        const prevHoveredDisc = this.bookTransitionManager.isHoveringDisc;
         const isOverDisc = this.bookTransitionManager.handlePointerMove(this.raycaster);
-        this.canvas.style.cursor = isOverDisc ? 'pointer' : 'default';
+        this.setCanvasCursor(isOverDisc ? 'pointer' : 'default');
+        if (isOverDisc || prevHoveredDisc !== isOverDisc) {
+          this.requestRender();
+        }
         return;
       }
 
-      const visibleMeshes = this.cardManager.getCardMeshes().filter((m) => m.visible);
+      const visibleMeshes = this.collectVisibleMeshes();
       const intersects = this.raycaster.intersectObjects(visibleMeshes, false);
       const hovering = intersects.length > 0;
       this.isHoveringCover = hovering;
-      this.canvas.style.cursor = hovering ? 'pointer' : 'default';
+      this.setCanvasCursor(hovering ? 'pointer' : 'default');
+      if (this.loopScroll && prevHoveringCover !== hovering) {
+        this.requestRender();
+      }
     }
   }
 
@@ -1058,7 +1148,8 @@ export class CoverflowScene {
 
     if (this.bookTransitionManager.isCoverOpen && this.bookTransitionManager.isDraggingDisc) {
       this.bookTransitionManager.handlePointerUp();
-      this.canvas.style.cursor = 'pointer';
+      this.setCanvasCursor('pointer');
+      this.requestRender();
       return;
     }
 
@@ -1068,6 +1159,7 @@ export class CoverflowScene {
       if (!this.loopScroll || count <= 1) {
         this.targetScrollIndex = Math.round(this.targetScrollIndex);
       }
+      this.requestRender();
     }
 
     if (this.isZoomDragging) {
@@ -1086,12 +1178,15 @@ export class CoverflowScene {
           }
         }
       }
+      this.requestRender();
     }
   }
 
   // 点击事件监听
   private onClick(e: MouseEvent): void {
     if (this.bookTransitionManager.isTransitioning) return;
+
+    this.refreshCanvasRect();
 
     // 展开状态下的点击分发：点击光盘播放，点击光盘以外其区域均恢复原状
     if (this.bookTransitionManager.isCoverOpen) {
@@ -1108,6 +1203,7 @@ export class CoverflowScene {
           this.onPlayVideo(currentMovie.id);
         } else {
           this.bookTransitionManager.playFromOpened();
+          this.requestRender();
         }
       } else {
         this.closeCover();
@@ -1127,7 +1223,7 @@ export class CoverflowScene {
 
     this.updateRaycasterFromPointer(e.clientX, e.clientY);
 
-    const visibleMeshes = this.cardManager.getCardMeshes().filter((m) => m.visible);
+    const visibleMeshes = this.collectVisibleMeshes();
     const intersects = this.raycaster.intersectObjects(visibleMeshes, false);
 
     if (intersects.length > 0) {
@@ -1174,6 +1270,7 @@ export class CoverflowScene {
         this.scrollIndex = index;
         this.updateCardPositions();
         this.emitCurrentMovieChange();
+        this.requestRender();
       }
     } else if (this.state === VIEW_STATES.DETAIL) {
       this.toggleFlipCard();
@@ -1205,6 +1302,7 @@ export class CoverflowScene {
     }
 
     this.updateCardPositions();
+    this.requestRender();
   }
 
   /**
@@ -1263,6 +1361,7 @@ export class CoverflowScene {
     this.updateCardPositions();
     this.onStateChange?.(newState);
     this.emitCurrentMovieChange();
+    this.requestRender();
   }
 
   // 切换下一张卡片
@@ -1283,6 +1382,7 @@ export class CoverflowScene {
       this.transitionDirection = 'next';
       this.updateCardPositions();
       this.emitCurrentMovieChange();
+      this.requestRender();
     } else if (this.selectedIndex >= 0 && this.selectedIndex < count - 1) {
       this.resetCardRotations();
       this.selectedIndex += 1;
@@ -1291,6 +1391,7 @@ export class CoverflowScene {
       this.transitionDirection = 'next';
       this.updateCardPositions();
       this.emitCurrentMovieChange();
+      this.requestRender();
     } else if (this.state === VIEW_STATES.DETAIL && this.selectedIndex >= count - 1) {
       this.triggerBoundaryBounce('next');
     }
@@ -1314,6 +1415,7 @@ export class CoverflowScene {
       this.transitionDirection = 'prev';
       this.updateCardPositions();
       this.emitCurrentMovieChange();
+      this.requestRender();
     } else if (this.selectedIndex > 0) {
       this.resetCardRotations();
       this.selectedIndex -= 1;
@@ -1322,6 +1424,7 @@ export class CoverflowScene {
       this.transitionDirection = 'prev';
       this.updateCardPositions();
       this.emitCurrentMovieChange();
+      this.requestRender();
     } else if (this.state === VIEW_STATES.DETAIL && this.selectedIndex <= 0) {
       this.triggerBoundaryBounce('prev');
     }
@@ -1336,6 +1439,7 @@ export class CoverflowScene {
       -BOUNCE_CONFIG.maxVelocity,
       BOUNCE_CONFIG.maxVelocity
     );
+    this.requestRender();
   }
 
   /**
@@ -1360,6 +1464,7 @@ export class CoverflowScene {
       this.updateCardPositions();
     }
     this.emitCurrentMovieChange();
+    this.requestRender();
   }
 
   /**
@@ -1369,6 +1474,8 @@ export class CoverflowScene {
   public updateCardPositions(immediate = false): void {
     const meshes = this.cardManager.getCardMeshes();
     const count = meshes.length;
+    if (count === 0) return;
+
     const isLoopActive = this.loopScroll && count > 1;
     const currentSpacing = this.getCurrentListSpacing();
     const loopPeriod = isLoopActive ? this.getLoopPeriod(count, currentSpacing) : count;
@@ -1393,7 +1500,60 @@ export class CoverflowScene {
       ? this.getCircularDelta(currentLoopReference, this.lastLoopReference, loopPeriod)
       : 0;
 
-    meshes.forEach((mesh, i) => {
+    // 循环外预先计算视图不变常量，消除每张卡片的重复三角函数与布局计算
+    const listTargetRotY =
+      this.listViewMode === 'vertical'
+        ? Math.PI / 2
+        : this.listViewMode === 'front'
+          ? 0
+          : Math.PI / 3.2;
+    const expandedSpacing = this.isMobile ? CARD_CONFIG.spacing * 0.85 : CARD_CONFIG.spacing;
+    const visibleHalfWidthAt0 = this.getVisibleHalfWidthAtZ(0);
+    const cullHalfWidth = this.getVisibleHalfWidthAtZ(-1.5) + CARD_CONFIG.width * 1.5;
+
+    let detailTargetX = 0;
+    let detailTargetY = 0;
+    let detailTargetZ = 0;
+    let detailTargetScale = 1.0;
+
+    if (this.state === VIEW_STATES.DETAIL) {
+      detailTargetY = this.isMobile ? 1.3 : 0.15;
+      detailTargetZ = this.isMobile ? 3.5 : 3.6;
+      detailTargetScale = this.isMobile ? 0.76 : 0.92;
+
+      if (!this.isMobile && this.canvas) {
+        const width =
+          this.viewportWidth || this.cachedCanvasRect?.width || window.innerWidth;
+        const panelWidth = 344;
+
+        const centerOffsetPx = panelWidth / 2;
+        const ndcX = centerOffsetPx / (width / 2);
+
+        const camZ = this.cameraTargetZ || this.camera.position.z;
+        const dist = Math.max(camZ - detailTargetZ, 1.0);
+        const fovRad = (this.camera.fov * Math.PI) / 180;
+        const visibleHalfWidth = dist * Math.tan(fovRad / 2) * this.camera.aspect;
+        detailTargetX = Math.max(0.6, Math.min(ndcX * visibleHalfWidth, 2.6));
+
+        const baseDist = CAMERA_CONFIG.baseZ - 3.6;
+        const zoomRatio = dist / baseDist;
+        const compensatedScale = 0.92 * Math.min(Math.sqrt(zoomRatio), 1.25);
+
+        const cardPixelWidth =
+          ((CARD_CONFIG.width * compensatedScale) / (2 * visibleHalfWidth)) * width;
+        const maxAllowedWidth = (width - panelWidth) * 0.75;
+        if (cardPixelWidth > maxAllowedWidth && cardPixelWidth > 0) {
+          detailTargetScale = compensatedScale * (maxAllowedWidth / cardPixelWidth);
+        } else {
+          detailTargetScale = compensatedScale;
+        }
+      }
+
+      this.currentDetailTargetX = detailTargetX;
+    }
+
+    for (let i = 0; i < count; i++) {
+      const mesh = meshes[i];
       const wasVisible = mesh.visible;
       let currentCircularRel: number | undefined;
       const dx =
@@ -1415,14 +1575,7 @@ export class CoverflowScene {
         targetX = dx * currentSpacing;
         targetY = 0;
         targetZ = 0;
-
-        if (this.listViewMode === 'vertical') {
-          targetRotY = Math.PI / 2;
-        } else if (this.listViewMode === 'front') {
-          targetRotY = 0;
-        } else {
-          targetRotY = Math.PI / 3.2;
-        }
+        targetRotY = listTargetRotY;
       } else if (this.state === VIEW_STATES.EXPANDED) {
         mesh.visible = true;
         let expandedRel = isLoopActive
@@ -1448,58 +1601,17 @@ export class CoverflowScene {
           targetScale = this.isMobile ? 1.0 : 1.15;
           targetRotY = !this.isZoomDragging ? (this.isFlipped ? Math.PI : 0) : mesh.targetRotationY;
         } else if (expandedRel < 0) {
-          targetX =
-            expandedRel * (this.isMobile ? CARD_CONFIG.spacing * 0.85 : CARD_CONFIG.spacing) - 2.8;
+          targetX = expandedRel * expandedSpacing - 2.8;
           targetZ = -1.2;
           targetRotY = Math.PI / 2.8;
           targetScale = 0.9;
         } else {
-          targetX =
-            expandedRel * (this.isMobile ? CARD_CONFIG.spacing * 0.85 : CARD_CONFIG.spacing) + 2.8;
+          targetX = expandedRel * expandedSpacing + 2.8;
           targetZ = -1.2;
           targetRotY = Math.PI / 3.5;
           targetScale = 0.9;
         }
       } else if (this.state === VIEW_STATES.DETAIL) {
-        const detailTargetY = this.isMobile ? 1.3 : 0.15;
-        const detailTargetZ = this.isMobile ? 3.5 : 3.6;
-
-        let detailTargetX = 0;
-        let detailTargetScale = this.isMobile ? 0.76 : 0.92;
-
-        if (!this.isMobile && this.canvas) {
-          const parent = this.canvas.parentElement;
-          const rect = parent
-            ? parent.getBoundingClientRect()
-            : this.canvas.getBoundingClientRect();
-          const width = rect.width || window.innerWidth;
-          const panelWidth = 344;
-
-          const centerOffsetPx = panelWidth / 2;
-          const ndcX = centerOffsetPx / (width / 2);
-
-          const camZ = this.cameraTargetZ || this.camera.position.z;
-          const dist = Math.max(camZ - detailTargetZ, 1.0);
-          const fovRad = (this.camera.fov * Math.PI) / 180;
-          const visibleHalfWidth = dist * Math.tan(fovRad / 2) * this.camera.aspect;
-          detailTargetX = Math.max(0.6, Math.min(ndcX * visibleHalfWidth, 2.6));
-
-          const baseDist = CAMERA_CONFIG.baseZ - 3.6;
-          const zoomRatio = dist / baseDist;
-          const compensatedScale = 0.92 * Math.min(Math.sqrt(zoomRatio), 1.25);
-
-          const cardPixelWidth =
-            ((CARD_CONFIG.width * compensatedScale) / (2 * visibleHalfWidth)) * width;
-          const maxAllowedWidth = (width - panelWidth) * 0.75;
-          if (cardPixelWidth > maxAllowedWidth && cardPixelWidth > 0) {
-            detailTargetScale = compensatedScale * (maxAllowedWidth / cardPixelWidth);
-          } else {
-            detailTargetScale = compensatedScale;
-          }
-        }
-
-        this.currentDetailTargetX = detailTargetX;
-
         if (i === this.selectedIndex) {
           mesh.visible = true;
           targetX = detailTargetX;
@@ -1585,7 +1697,7 @@ export class CoverflowScene {
           this.state === VIEW_STATES.LIST &&
           !wasVisible &&
           mesh.position.x * targetX < 0 &&
-          Math.abs(mesh.position.x) > this.getVisibleHalfWidthAtZ(0);
+          Math.abs(mesh.position.x) > visibleHalfWidthAt0;
 
         if (hasWrapped || isHiddenDetailCrossSide) {
           // 跨状态或环形对极回绕的卡片直接从对应侧视口外切入，避免后台跨屏飞越残影
@@ -1618,8 +1730,11 @@ export class CoverflowScene {
         mesh.rotation.y = mesh.targetRotationY;
         mesh.rotation.x = mesh.targetRotationX;
         mesh.scale.set(targetScale, targetScale, targetScale);
+        if (!this.bookTransitionManager.isCoverOpen && isCircularState) {
+          mesh.visible = Math.abs(mesh.position.x) <= cullHalfWidth;
+        }
       }
-    });
+    }
 
     this.lastLayoutState = this.state;
     if (isCircularState) {
@@ -1631,10 +1746,14 @@ export class CoverflowScene {
     this.transitionDirection = null;
   }
 
-  // 帧率无关的动画主循环与惯性物理模拟（以 60FPS 为基准归一化）
+  // 帧率无关的动画主循环与惯性物理模拟（按需调度，静止自动休眠）
   private animate(): void {
-    if (this.isDestroyed || this.isPaused) return;
-    this.animId = requestAnimationFrame(this.animate.bind(this));
+    if (this.isDestroyed || this.isPaused) {
+      this.animId = null;
+      return;
+    }
+    this.animId = null;
+    this.needsRender = false;
 
     const now = performance.now();
     const dt =
@@ -1658,11 +1777,26 @@ export class CoverflowScene {
         this.currentThemeMode,
         this.scene,
         selectedMesh,
-        this.hideCardsForTransition
+        this.hideCardsForTransition,
+        this.renderer,
+        frameScale
       );
       this.renderer.render(this.scene, this.camera);
+      if (
+        (this.bookTransitionManager.needsAnimationFrame() ||
+          this.bookTransitionManager.state === 'idle' ||
+          this.needsRender) &&
+        !this.isPaused &&
+        !this.isDestroyed &&
+        this.animId === null
+      ) {
+        this.animId = requestAnimationFrame(this.boundAnimate);
+      }
       return;
     }
+
+    let hasActiveMotion = false;
+    let anyCardMoved = false;
 
     const isTrackpadDirect =
       this.state === VIEW_STATES.LIST &&
@@ -1670,19 +1804,20 @@ export class CoverflowScene {
       this.lastTrackpadScrollTime > 0 &&
       now - this.lastTrackpadScrollTime < SCROLL_CONFIG.trackpadDirectWindowMs;
 
+    const count = this.cardManager.getMovies().length;
+    const isLoopActive = this.loopScroll && count > 1;
+    const isTrackpadAutoScrollCooling =
+      this.lastTrackpadScrollTime > 0 &&
+      now - this.lastTrackpadScrollTime < SCROLL_CONFIG.trackpadAutoScrollCooldownMs;
+
     // 1. 惯性物理模拟与循环自动滚动
     if (this.state === VIEW_STATES.LIST) {
-      const count = this.cardManager.getMovies().length;
-      const isLoopActive = this.loopScroll && count > 1;
-      const isTrackpadAutoScrollCooling =
-        this.lastTrackpadScrollTime > 0 &&
-        now - this.lastTrackpadScrollTime < SCROLL_CONFIG.trackpadAutoScrollCooldownMs;
-
-      if (isLoopActive && this.isPointerOnCanvas && !this.isDragging) {
-        this.refreshHoverStateAtLastPointer();
+      if (this.isDragging || isTrackpadDirect) {
+        hasActiveMotion = true;
       }
 
       if (Math.abs(this.scrollVelocity) > 0.0001) {
+        hasActiveMotion = true;
         this.autoScrollSpeedFactor = 0;
         const decay = Math.pow(SCROLL_CONFIG.friction, frameScale);
         const stepFactor = (1 - decay) / (1 - SCROLL_CONFIG.friction);
@@ -1704,32 +1839,42 @@ export class CoverflowScene {
         this.scrollVelocity *= decay;
       } else {
         this.scrollVelocity = 0;
-        if (isLoopActive && !this.isDragging && !isTrackpadAutoScrollCooling && dt > 0) {
-          const targetFactor = this.isHoveringCover ? 0 : 1;
-          const easeRate =
-            targetFactor < this.autoScrollSpeedFactor
-              ? SCROLL_CONFIG.autoScrollEaseOutRate
-              : SCROLL_CONFIG.autoScrollEaseInRate;
-          this.autoScrollSpeedFactor +=
-            (targetFactor - this.autoScrollSpeedFactor) * (1 - Math.exp(-easeRate * dt));
-          if (targetFactor === 0 && this.autoScrollSpeedFactor < 0.002) {
-            this.autoScrollSpeedFactor = 0;
-          } else if (targetFactor === 1 && 1 - this.autoScrollSpeedFactor < 0.002) {
-            this.autoScrollSpeedFactor = 1;
+        if (isLoopActive && !this.isDragging && !isTrackpadAutoScrollCooling) {
+          if (!this.isHoveringCover || this.autoScrollSpeedFactor > 0) {
+            hasActiveMotion = true;
           }
-          if (this.autoScrollSpeedFactor > 0) {
-            const currentSpacing = this.getCurrentListSpacing();
-            this.targetScrollIndex +=
-              ((SCROLL_CONFIG.autoScrollWorldSpeed * this.autoScrollSpeedFactor) / currentSpacing) *
-              dt;
+          if (dt > 0) {
+            const targetFactor = this.isHoveringCover ? 0 : 1;
+            const easeRate =
+              targetFactor < this.autoScrollSpeedFactor
+                ? SCROLL_CONFIG.autoScrollEaseOutRate
+                : SCROLL_CONFIG.autoScrollEaseInRate;
+            this.autoScrollSpeedFactor +=
+              (targetFactor - this.autoScrollSpeedFactor) * (1 - Math.exp(-easeRate * dt));
+            if (targetFactor === 0 && this.autoScrollSpeedFactor < 0.002) {
+              this.autoScrollSpeedFactor = 0;
+            } else if (targetFactor === 1 && 1 - this.autoScrollSpeedFactor < 0.002) {
+              this.autoScrollSpeedFactor = 1;
+            }
+            if (this.autoScrollSpeedFactor > 0) {
+              const currentSpacing = this.getCurrentListSpacing();
+              this.targetScrollIndex +=
+                ((SCROLL_CONFIG.autoScrollWorldSpeed * this.autoScrollSpeedFactor) /
+                  currentSpacing) *
+                dt;
+            }
           }
-        } else if (!isLoopActive || this.isDragging || isTrackpadAutoScrollCooling) {
+        } else {
           this.autoScrollSpeedFactor = 0;
+          if (isLoopActive && !this.isDragging && isTrackpadAutoScrollCooling) {
+            hasActiveMotion = true;
+          }
         }
       }
 
       const diff = this.targetScrollIndex - this.scrollIndex;
       if (Math.abs(diff) > 0.0001) {
+        hasActiveMotion = true;
         if (isTrackpadDirect) {
           // 触控板横向直驱阶段直接同步逻辑滚动位置，消除第一级 Lerp 滞后
           this.scrollIndex = this.targetScrollIndex;
@@ -1763,38 +1908,92 @@ export class CoverflowScene {
           this.selectedIndex = nextSelectedIndex;
           this.emitCurrentMovieChange();
         }
+      } else if (diff !== 0 && !this.isDragging) {
+        this.scrollIndex = this.targetScrollIndex;
+        this.updateCardPositions();
       }
     }
 
-    // 2. 顺滑 Lerp 运动插值
-    if (Math.abs(this.camera.position.z - this.cameraTargetZ) > 0.001) {
-      this.camera.position.z += (this.cameraTargetZ - this.camera.position.z) * cameraLerpFactor;
-      this.camera.updateProjectionMatrix();
+    // 2. 顺滑 Lerp 运动插值（仅改变 camera.position.z 不影响视锥投影矩阵）
+    const camZDiff = this.cameraTargetZ - this.camera.position.z;
+    if (Math.abs(camZDiff) > 0.0005) {
+      this.camera.position.z += camZDiff * cameraLerpFactor;
+      hasActiveMotion = true;
+    } else {
+      this.camera.position.z = this.cameraTargetZ;
     }
 
     const cardPosXLerpFactor = isTrackpadDirect
       ? getFrameLerpFactor(SCROLL_CONFIG.trackpadCardSpeed, frameScale)
       : cardLerpFactor;
 
-    this.cardManager.getCardMeshes().forEach((mesh) => {
-      if (!mesh.visible) return;
-      mesh.position.x += (mesh.targetPosition.x - mesh.position.x) * cardPosXLerpFactor;
-      mesh.position.y += (mesh.targetPosition.y - mesh.position.y) * cardLerpFactor;
-      mesh.position.z += (mesh.targetPosition.z - mesh.position.z) * cardLerpFactor;
+    const meshes = this.cardManager.getCardMeshes();
+    const isDetailState = this.state === VIEW_STATES.DETAIL;
+    const cullHalfWidth = isDetailState
+      ? 0
+      : this.getVisibleHalfWidthAtZ(-1.5) + CARD_CONFIG.width * 1.5;
 
-      mesh.rotation.y += (mesh.targetRotationY - mesh.rotation.y) * cardLerpFactor;
-      mesh.rotation.x += (mesh.targetRotationX - mesh.rotation.x) * cardLerpFactor;
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i];
+      if (isDetailState && !mesh.visible) continue;
 
-      const currentScale = mesh.scale.x;
-      const nextScale = currentScale + (mesh.targetScale - currentScale) * cardLerpFactor;
-      mesh.scale.set(nextScale, nextScale, nextScale);
+      const dx = mesh.targetPosition.x - mesh.position.x;
+      const dy = mesh.targetPosition.y - mesh.position.y;
+      const dz = mesh.targetPosition.z - mesh.position.z;
+      const dRotY = mesh.targetRotationY - mesh.rotation.y;
+      const dRotX = mesh.targetRotationX - mesh.rotation.x;
+      const dScale = mesh.targetScale - mesh.scale.x;
 
-      if (this.state === VIEW_STATES.DETAIL && mesh.userData.index !== this.selectedIndex) {
-        if (Math.abs(mesh.position.x - this.currentDetailTargetX) > 4.2) {
-          mesh.visible = false;
-        }
+      if (
+        Math.abs(dx) > 0.0005 ||
+        Math.abs(dy) > 0.0005 ||
+        Math.abs(dz) > 0.0005 ||
+        Math.abs(dRotY) > 0.0005 ||
+        Math.abs(dRotX) > 0.0005 ||
+        Math.abs(dScale) > 0.0005
+      ) {
+        mesh.position.x += dx * cardPosXLerpFactor;
+        mesh.position.y += dy * cardLerpFactor;
+        mesh.position.z += dz * cardLerpFactor;
+
+        mesh.rotation.y += dRotY * cardLerpFactor;
+        mesh.rotation.x += dRotX * cardLerpFactor;
+
+        const nextScale = mesh.scale.x + dScale * cardLerpFactor;
+        mesh.scale.set(nextScale, nextScale, nextScale);
+
+        anyCardMoved = true;
+        hasActiveMotion = true;
+      } else {
+        mesh.position.copy(mesh.targetPosition);
+        mesh.rotation.y = mesh.targetRotationY;
+        mesh.rotation.x = mesh.targetRotationX;
+        mesh.scale.set(mesh.targetScale, mesh.targetScale, mesh.targetScale);
       }
-    });
+
+      if (isDetailState) {
+        if (mesh.userData.index !== this.selectedIndex) {
+          if (Math.abs(mesh.position.x - this.currentDetailTargetX) > 4.2) {
+            mesh.visible = false;
+          }
+        }
+      } else {
+        mesh.visible = Math.abs(mesh.position.x) <= cullHalfWidth;
+      }
+    }
+
+    if (
+      this.state === VIEW_STATES.LIST &&
+      isLoopActive &&
+      this.isPointerOnCanvas &&
+      !this.isDragging &&
+      (anyCardMoved || this.autoScrollSpeedFactor > 0)
+    ) {
+      this.refreshHoverStateAtLastPointer();
+      if (!this.isHoveringCover) {
+        hasActiveMotion = true;
+      }
+    }
 
     // 倒影动态衰减与深度排序更新
     this.cardManager.updateReflectionDynamics(this.selectedIndex, this.state);
@@ -1805,6 +2004,7 @@ export class CoverflowScene {
         Math.abs(this.boundaryBounceOffset) > 0.0001 ||
         Math.abs(this.boundaryBounceVelocity) > 0.0001
       ) {
+        hasActiveMotion = true;
         const springForce = -BOUNCE_CONFIG.stiffness * this.boundaryBounceOffset;
         this.boundaryBounceVelocity =
           (this.boundaryBounceVelocity + springForce * frameScale) *
@@ -1829,9 +2029,13 @@ export class CoverflowScene {
       this.boundaryBounceVelocity = 0;
     }
 
+    if (this.isZoomDragging) {
+      hasActiveMotion = true;
+    }
+
     const hasBounce =
       this.state === VIEW_STATES.DETAIL && Math.abs(this.boundaryBounceOffset) > 0.0001;
-    const selectedMesh = hasBounce ? this.cardManager.getCardMeshes()[this.selectedIndex] : null;
+    const selectedMesh = hasBounce ? meshes[this.selectedIndex] : null;
 
     let appliedBounceX = 0;
     let appliedBounceRotY = 0;
@@ -1853,6 +2057,10 @@ export class CoverflowScene {
       selectedMesh.position.x -= appliedBounceX;
       selectedMesh.rotation.y -= appliedBounceRotY;
     }
+
+    if ((hasActiveMotion || this.needsRender) && !this.isPaused && !this.isDestroyed && this.animId === null) {
+      this.animId = requestAnimationFrame(this.boundAnimate);
+    }
   }
 
   // 根据视口宽高比与当前模式更新相机目标 Z 轴距离
@@ -1869,17 +2077,12 @@ export class CoverflowScene {
     this.cameraTargetZ = Math.min(Math.max(targetCamZ, 9.0), 16.0);
     if (immediate) {
       this.camera.position.z = this.cameraTargetZ;
-      this.camera.updateProjectionMatrix();
     }
   }
 
   // 判断当前容器是否处于窄屏上下堆叠布局 (< 768px)
   private isNarrowLayout(): boolean {
-    if (!this.canvas) return this.isMobile;
-    const parent = this.canvas.parentElement;
-    const rect = parent ? parent.getBoundingClientRect() : this.canvas.getBoundingClientRect();
-    const width = rect.width || window.innerWidth;
-    return width < 768;
+    return this.isMobile;
   }
 
   /**
@@ -1889,10 +2092,9 @@ export class CoverflowScene {
   public onResize(immediate: boolean | unknown = false): void {
     if (this.isDestroyed || !this.canvas) return;
 
-    const parent = this.canvas.parentElement;
-    const rect = parent ? parent.getBoundingClientRect() : this.canvas.getBoundingClientRect();
-    const width = rect.width || window.innerWidth;
-    const height = rect.height || window.innerHeight;
+    const rect = this.refreshCanvasRect();
+    const width = this.viewportWidth || rect.width || window.innerWidth;
+    const height = this.viewportHeight || rect.height || window.innerHeight;
 
     if (width === 0 || height === 0) return;
 
@@ -1915,6 +2117,7 @@ export class CoverflowScene {
       this.renderer.setSize(width, height);
       this.renderer.render(this.scene, this.camera);
     }
+    this.requestRender();
   }
 
   /**
@@ -1929,8 +2132,10 @@ export class CoverflowScene {
       this.cardManager.getPlasticEdgeMat(),
       this.currentThemeMode,
       this.scene,
-      this.hideCardsForTransition
+      this.hideCardsForTransition,
+      this.renderer
     );
+    this.requestRender();
   }
 
   // 重置书本翻开展开状态，安全卸载 3D 装配体
@@ -1939,11 +2144,11 @@ export class CoverflowScene {
     this.bookTransitionManager.reset(selectedMesh, this.scene);
 
     this.camera.position.set(0, 0.2, this.cameraTargetZ);
-    this.camera.updateProjectionMatrix();
 
-    this.canvas.style.cursor = 'default';
+    this.setCanvasCursor('default');
     this.updateCardPositions(true);
     this.renderer.render(this.scene, this.camera);
+    this.requestRender();
   }
 
   // 打开当前选中卡片的封面并展开停留
@@ -1962,14 +2167,17 @@ export class CoverflowScene {
       this.cardManager.getPlasticEdgeMat(),
       this.currentThemeMode,
       this.scene,
-      this.hideCardsForTransition
+      this.hideCardsForTransition,
+      this.renderer
     );
+    this.requestRender();
   }
 
   // 关闭展开的封面
   public closeCover(): void {
     this.resetWheelGestureState();
     this.bookTransitionManager.closeCover();
+    this.requestRender();
   }
 
   // 获取封面当前是否已展开
