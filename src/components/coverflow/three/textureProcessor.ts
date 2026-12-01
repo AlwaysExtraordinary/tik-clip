@@ -11,7 +11,22 @@ export interface ProcessedCoverTextures {
   frontCanvas: HTMLCanvasElement;
   spineCanvas: HTMLCanvasElement;
   backCanvas: HTMLCanvasElement;
-  fullCanvas: HTMLCanvasElement;
+}
+
+// 限制封面纹理最大高度，防止超大 2K/4K 封面导致显存与 Mipmap 生成开销激增
+const MAX_COVER_TEXTURE_HEIGHT = 1024;
+
+// 创建指定尺寸的 Canvas 及其 2D 上下文
+function createCanvasWithContext(
+  width: number,
+  height: number
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  return { canvas, ctx };
 }
 
 /**
@@ -32,119 +47,133 @@ export function processCoverSpreadTexture(
       const ih = img.naturalHeight || img.height;
       const aspect = iw / ih;
 
-      const fullSpreadCanvas = document.createElement('canvas');
-      const ctx = fullSpreadCanvas.getContext('2d');
-      if (!ctx) {
+      // 800px 展开图中书脊宽约 41px
+      const spineWidthRatio = 41 / 800;
+
+      // 检查图片是否为展开图（宽高比 > 1.25），直接从原图裁剪绘制到目标 Canvas，省略中间全图缓冲
+      if (aspect > 1.25) {
+        const targetH = Math.min(ih, MAX_COVER_TEXTURE_HEIGHT);
+        const scale = targetH / ih;
+        const spineWidthPx = iw * spineWidthRatio;
+        const sideWidthPx = (iw - spineWidthPx) / 2;
+
+        const frontTarget = createCanvasWithContext(sideWidthPx * scale, targetH);
+        const spineTarget = createCanvasWithContext(spineWidthPx * scale, targetH);
+        const backTarget = createCanvasWithContext(sideWidthPx * scale, targetH);
+
+        if (!frontTarget || !spineTarget || !backTarget) {
+          reject(new Error('Canvas 2D context is not supported'));
+          return;
+        }
+
+        // 1. 封面正面（右侧）
+        frontTarget.ctx.drawImage(
+          img,
+          iw - sideWidthPx,
+          0,
+          sideWidthPx,
+          ih,
+          0,
+          0,
+          frontTarget.canvas.width,
+          targetH
+        );
+
+        // 2. 书脊（中间）
+        spineTarget.ctx.drawImage(
+          img,
+          sideWidthPx,
+          0,
+          spineWidthPx,
+          ih,
+          0,
+          0,
+          spineTarget.canvas.width,
+          targetH
+        );
+
+        // 3. 封底背面（左侧）
+        backTarget.ctx.drawImage(
+          img,
+          0,
+          0,
+          sideWidthPx,
+          ih,
+          0,
+          0,
+          backTarget.canvas.width,
+          targetH
+        );
+
+        resolve({
+          frontCanvas: frontTarget.canvas,
+          spineCanvas: spineTarget.canvas,
+          backCanvas: backTarget.canvas,
+        });
+        return;
+      }
+
+      // 单张封面图片 -> 直接分别绘制正面、书脊与封底 3 个目标 Canvas (等效 800x537 展开图切分)
+      const spreadW = 800;
+      const spreadH = 537;
+      const spineWidthPx = spreadW * spineWidthRatio; // 41
+      const sideWidthPx = (spreadW - spineWidthPx) / 2; // 379.5
+
+      const frontTarget = createCanvasWithContext(sideWidthPx, spreadH);
+      const spineTarget = createCanvasWithContext(spineWidthPx, spreadH);
+      const backTarget = createCanvasWithContext(sideWidthPx, spreadH);
+
+      if (!frontTarget || !spineTarget || !backTarget) {
         reject(new Error('Canvas 2D context is not supported'));
         return;
       }
 
-      // 检查图片是否为 800x537 展开图（宽高比 > 1.25）
-      if (aspect > 1.25) {
-        fullSpreadCanvas.width = iw;
-        fullSpreadCanvas.height = ih;
-        ctx.drawImage(img, 0, 0);
-      } else {
-        // 单张封面图片 -> 自动生成完整的 800x537 3D 碟盒展开图布局
-        fullSpreadCanvas.width = 800;
-        fullSpreadCanvas.height = 537;
+      // 1. 封底背面（左侧）
+      const bCtx = backTarget.ctx;
+      bCtx.fillStyle = '#0a0d14';
+      bCtx.fillRect(0, 0, backTarget.canvas.width, spreadH);
 
-        // 背景深色渐变底色
-        ctx.fillStyle = '#0a0d14';
-        ctx.fillRect(0, 0, 800, 537);
+      bCtx.save();
+      bCtx.filter = 'blur(10px) brightness(0.4)';
+      bCtx.drawImage(img, 0, 0, backTarget.canvas.width, spreadH);
+      bCtx.restore();
 
-        // 绘制封底（高斯模糊背景版本）
-        ctx.save();
-        ctx.filter = 'blur(10px) brightness(0.4)';
-        ctx.drawImage(img, 0, 0, 379.5, 537);
-        ctx.restore();
+      bCtx.fillStyle = '#ffffff';
+      bCtx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      bCtx.fillText(title.toUpperCase().slice(0, 24), 30, 80);
+      bCtx.fillStyle = '#94a3b8';
+      bCtx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      bCtx.fillText('SPECIAL 3D COLLECTOR EDITION', 30, 110);
+      bCtx.fillText('DOLBY ATMOS • 4K ULTRA HD • BLU-RAY', 30, 480);
 
-        // 绘制封底文字覆盖层
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        ctx.fillText(title.toUpperCase().slice(0, 24), 30, 80);
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        ctx.fillText('SPECIAL 3D COLLECTOR EDITION', 30, 110);
-        ctx.fillText('DOLBY ATMOS • 4K ULTRA HD • BLU-RAY', 30, 480);
-
-        // 绘制封底装饰条形码
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(30, 400, 140, 50);
-        ctx.fillStyle = '#000000';
-        for (let i = 35; i < 165; i += 4) {
-          if (Math.random() > 0.3) ctx.fillRect(i, 405, 2, 40);
-        }
-
-        // 绘制书脊（X: 379.5 到 420.5，宽度 41）
-        ctx.fillStyle = '#111827';
-        ctx.fillRect(379.5, 0, 41, 537);
-        ctx.save();
-        ctx.translate(400, 268);
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(title.toUpperCase().slice(0, 30), 0, 6);
-        ctx.restore();
-
-        // 绘制封面正面（X: 420.5 到 800，宽度 379.5）
-        ctx.drawImage(img, 420.5, 0, 379.5, 537);
+      // 绘制封底装饰条形码
+      bCtx.fillStyle = '#ffffff';
+      bCtx.fillRect(30, 400, 140, 50);
+      bCtx.fillStyle = '#000000';
+      for (let i = 35; i < 165; i += 4) {
+        if (Math.random() > 0.3) bCtx.fillRect(i, 405, 2, 40);
       }
 
-      // 将 fullSpreadCanvas 裁剪切片为 3 个独立目标 Canvas
-      const W = fullSpreadCanvas.width;
-      const H = fullSpreadCanvas.height;
+      // 2. 书脊（中间，宽度 41）
+      const sCtx = spineTarget.ctx;
+      sCtx.fillStyle = '#111827';
+      sCtx.fillRect(0, 0, spineTarget.canvas.width, spreadH);
+      sCtx.save();
+      sCtx.translate(spineWidthPx / 2, 268);
+      sCtx.rotate(-Math.PI / 2);
+      sCtx.fillStyle = '#ffffff';
+      sCtx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      sCtx.textAlign = 'center';
+      sCtx.fillText(title.toUpperCase().slice(0, 30), 0, 6);
+      sCtx.restore();
 
-      // 800px 展开图中书脊宽约 41px
-      const spineWidthRatio = 41 / 800;
-      const spineWidthPx = W * spineWidthRatio;
-      const sideWidthPx = (W - spineWidthPx) / 2;
-
-      // 1. 封面正面（右侧）
-      const frontCanvas = document.createElement('canvas');
-      frontCanvas.width = Math.round(sideWidthPx);
-      frontCanvas.height = H;
-      const fCtx = frontCanvas.getContext('2d');
-      if (fCtx) {
-        fCtx.drawImage(
-          fullSpreadCanvas,
-          W - sideWidthPx, 0, sideWidthPx, H,
-          0, 0, frontCanvas.width, H
-        );
-      }
-
-      // 2. 书脊（中间）
-      const spineCanvas = document.createElement('canvas');
-      spineCanvas.width = Math.round(spineWidthPx);
-      spineCanvas.height = H;
-      const sCtx = spineCanvas.getContext('2d');
-      if (sCtx) {
-        sCtx.drawImage(
-          fullSpreadCanvas,
-          sideWidthPx, 0, spineWidthPx, H,
-          0, 0, spineCanvas.width, H
-        );
-      }
-
-      // 3. 封底背面（左侧）
-      const backCanvas = document.createElement('canvas');
-      backCanvas.width = Math.round(sideWidthPx);
-      backCanvas.height = H;
-      const bCtx = backCanvas.getContext('2d');
-      if (bCtx) {
-        bCtx.drawImage(
-          fullSpreadCanvas,
-          0, 0, sideWidthPx, H,
-          0, 0, backCanvas.width, H
-        );
-      }
+      // 3. 封面正面（右侧）
+      frontTarget.ctx.drawImage(img, 0, 0, frontTarget.canvas.width, spreadH);
 
       resolve({
-        frontCanvas,
-        spineCanvas,
-        backCanvas,
-        fullCanvas: fullSpreadCanvas,
+        frontCanvas: frontTarget.canvas,
+        spineCanvas: spineTarget.canvas,
+        backCanvas: backTarget.canvas,
       });
     };
 

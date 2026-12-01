@@ -66,6 +66,12 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
   const [currentIndex, setCurrentIndex] = useState(0);
   const [totalMovies, setTotalMovies] = useState(0);
   const [viewState, setViewState] = useState<ViewState>(VIEW_STATES.LIST);
+  const viewStateRef = useRef<ViewState>(VIEW_STATES.LIST);
+  const latestMovieInfoRef = useRef<{
+    movie: CoverflowMovie | null;
+    index: number;
+    total: number;
+  }>({ movie: null, index: 0, total: 0 });
   const [viewMode, setViewMode] = useState<ViewMode>(getInitialViewMode);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isTransitioningToVideo, setIsTransitioningToVideo] = useState<boolean>(false);
@@ -156,6 +162,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
   const loadCoverflowMovies = useCallback(async () => {
     setIsLoading(true);
     // 重新载入封面数据时，重置视图状态为列表模式，避免控制面板与场景数据脱节
+    viewStateRef.current = VIEW_STATES.LIST;
     setViewState(VIEW_STATES.LIST);
     try {
       const allVideos = await getAllVideos();
@@ -230,6 +237,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
   // 5. 当目录重新扫描时，重置视图状态为列表模式
   useEffect(() => {
     if (isScanning) {
+      viewStateRef.current = VIEW_STATES.LIST;
       setViewState(VIEW_STATES.LIST);
     }
   }, [isScanning]);
@@ -380,7 +388,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
       );
       setCurrentMovie((prev) => {
         if (!prev || prev.id !== updatedVideo.id) return prev;
-        return {
+        const nextMovie = {
           ...prev,
           title: updatedVideo.name || updatedVideo.folderName,
           category: updatedVideo.category,
@@ -389,10 +397,69 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
           links: updatedVideo.links,
           video: updatedVideo,
         };
+        if (latestMovieInfoRef.current.movie?.id === updatedVideo.id) {
+          latestMovieInfoRef.current.movie = nextMovie;
+        }
+        return nextMovie;
       });
     },
     [scene]
   );
+
+  // 稳定传递给 WebGL 画布与浮层控件的回调函数，避免滚动切卡期间触发 React 重渲染
+  const handleSceneReady = useCallback((s: CoverflowScene) => {
+    setScene(s);
+  }, []);
+
+  const handleMovieChange = useCallback(
+    (movie: CoverflowMovie | null, index: number, total: number) => {
+      latestMovieInfoRef.current = { movie, index, total };
+      // 仅在详情聚焦模式（InfoPanel 与页码可见）同步至 React 状态，列表滚动零重渲染
+      if (viewStateRef.current === VIEW_STATES.DETAIL) {
+        setCurrentMovie(movie);
+        setCurrentIndex(index);
+        setTotalMovies(total);
+      }
+    },
+    []
+  );
+
+  const handleStateChange = useCallback((st: ViewState) => {
+    viewStateRef.current = st;
+    setViewState(st);
+    if (st === VIEW_STATES.DETAIL) {
+      const latest = latestMovieInfoRef.current;
+      setCurrentMovie(latest.movie);
+      setCurrentIndex(latest.index);
+      setTotalMovies(latest.total);
+    } else {
+      setIsCoverOpen(false);
+    }
+  }, []);
+
+  const handleCoverOpenChange = useCallback((isOpen: boolean) => {
+    setIsCoverOpen(isOpen);
+  }, []);
+
+  const handlePrevCard = useCallback(() => {
+    sceneRef.current?.prevCard();
+  }, []);
+
+  const handleNextCard = useCallback(() => {
+    sceneRef.current?.nextCard();
+  }, []);
+
+  const handleFlipCard = useCallback(() => {
+    sceneRef.current?.toggleFlipCard();
+  }, []);
+
+  const handleExitDetail = useCallback(() => {
+    sceneRef.current?.setState(VIEW_STATES.LIST);
+  }, []);
+
+  const handleOpenCover = useCallback(() => {
+    sceneRef.current?.openCover();
+  }, []);
 
   // 8. 键盘快捷键交互
   useEffect(() => {
@@ -495,20 +562,11 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         viewMode={viewMode}
         showPreview={showCoverflowPreview}
         loopScroll={coverflowLoopScroll}
-        onSceneReady={(s) => setScene(s)}
-        onMovieChange={(movie, index, total) => {
-          setCurrentMovie(movie);
-          setCurrentIndex(index);
-          setTotalMovies(total);
-        }}
-        onStateChange={(st) => {
-          setViewState(st);
-          if (st !== VIEW_STATES.DETAIL) {
-            setIsCoverOpen(false);
-          }
-        }}
+        onSceneReady={handleSceneReady}
+        onMovieChange={handleMovieChange}
+        onStateChange={handleStateChange}
         onPlayVideo={handlePlayVideo}
-        onCoverOpenChange={(isOpen) => setIsCoverOpen(isOpen)}
+        onCoverOpenChange={handleCoverOpenChange}
       />
 
       {/* 筛选无匹配结果时的温和提示 */}
@@ -540,11 +598,11 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
       <ControlButtons
         currentIndex={currentIndex}
         totalMovies={totalMovies}
-        onPrev={() => scene?.prevCard()}
-        onNext={() => scene?.nextCard()}
-        onFlip={() => scene?.toggleFlipCard()}
-        onExit={() => scene?.setState(VIEW_STATES.LIST)}
-        onOpen={() => scene?.openCover()}
+        onPrev={handlePrevCard}
+        onNext={handleNextCard}
+        onFlip={handleFlipCard}
+        onExit={handleExitDetail}
+        onOpen={handleOpenCover}
         isHidden={viewState !== VIEW_STATES.DETAIL || isTransitioningToVideo || isCoverOpen}
       />
 

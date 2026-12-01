@@ -333,7 +333,7 @@ fn set_app_fullscreen(
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .setup(|app| {
             #[cfg(target_os = "windows")]
             {
@@ -365,7 +365,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+
+    // macOS 解锁 WKWebView 默认 60Hz 帧率限制，支持 ProMotion 120Hz 等高刷屏
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_macos_fps::init());
+
+    builder
         .manage(WatcherState::default())
         .manage(FullscreenState::default())
         .invoke_handler(tauri::generate_handler![

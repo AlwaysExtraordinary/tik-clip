@@ -82,10 +82,10 @@ export const CoverflowNavbar: React.FC<CoverflowNavbarProps> = memo(
     return (
       <nav
         className={cn(
-          'absolute top-5 left-1/2 -translate-x-1/2 z-20 transition-all duration-300 ease-in-out',
+          'absolute top-5 left-1/2 -translate-x-1/2 z-20 transition-[opacity,transform,translate,visibility] duration-300 ease-in-out',
           'flex items-center gap-3 max-w-[calc(100%-1.5rem)] @xl:max-w-[calc(100%-2.5rem)] px-3 py-2 rounded-full',
           'bg-surface/80 backdrop-blur-md border border-border shadow-floating',
-          isHidden && 'opacity-0 -translate-y-4 pointer-events-none'
+          isHidden ? 'opacity-0 -translate-y-4 pointer-events-none invisible' : 'visible'
         )}
       >
         {/* 演员筛选 Tabs */}

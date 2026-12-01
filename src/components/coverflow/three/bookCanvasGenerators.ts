@@ -275,6 +275,12 @@ export function drawVerticalMetaBlock(
   ctx.restore();
 }
 
+// 按当前屏幕 DPR 自适应内页贴图超采样倍率（1x/2x 屏使用 2x，3x 屏保持 3x 上限）
+function getBookCanvasScale(): number {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  return Math.min(BOOK_ANIM_CONFIG.canvas.scale, Math.max(2, Math.ceil(dpr)));
+}
+
 /**
  * 生成书本翻开后左侧内衬纸艺术纹理 Canvas
  * 包含双层几何装饰衬纸、左侧光盘圆形轮廓底纹，以及影片简介典藏排版（若无数据则不显示）
@@ -285,7 +291,8 @@ export function createLeftInsideCanvas(
   movie: CoverflowMovie,
   themeMode: ThemeMode
 ): HTMLCanvasElement {
-  const { width, height, scale = 3 } = BOOK_ANIM_CONFIG.canvas;
+  const { width, height } = BOOK_ANIM_CONFIG.canvas;
+  const scale = getBookCanvasScale();
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
@@ -363,7 +370,8 @@ export function createRightInsideCanvas(
   movie: CoverflowMovie,
   themeMode: ThemeMode
 ): HTMLCanvasElement {
-  const { width, height, scale = 3 } = BOOK_ANIM_CONFIG.canvas;
+  const { width, height } = BOOK_ANIM_CONFIG.canvas;
+  const scale = getBookCanvasScale();
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);

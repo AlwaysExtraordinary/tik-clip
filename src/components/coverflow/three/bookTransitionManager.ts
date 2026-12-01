@@ -75,11 +75,21 @@ export class BookTransitionManager {
   private narrowCloseInertiaStartTime = 0;
   private closeStartCoverY = 0;
 
+  // 持久复用的静态几何体与共享程序化贴图（仅在 destroy 时释放）
+  private sharedTrayGeo: THREE.BoxGeometry | null = null;
+  private sharedPlateGeo: THREE.PlaneGeometry | null = null;
+  private sharedDiscGeo: THREE.PlaneGeometry | null = null;
+  private sharedShadowGeo: THREE.PlaneGeometry | null = null;
+  private sharedDiscSheenTex: THREE.CanvasTexture | null = null;
+  private sharedDiscShadowTex: THREE.CanvasTexture | null = null;
 
-  // 动态创建的资源集合，用于安全释放
+  // 零垃圾回收复用三维向量缓存
+  private readonly tempNarrowRestPos = new THREE.Vector3();
+  private readonly tempTargetLocal = new THREE.Vector3();
+
+  // 每次展开动态创建的纹理与材质集合，用于在 reset 时安全释放
   private bookCreatedTextures: THREE.Texture[] = [];
   private bookCreatedMaterials: THREE.Material[] = [];
-  private bookCreatedGeometries: THREE.BufferGeometry[] = [];
 
   // 封面展开/收起状态变更通知
   public onCoverStateChange?: (isOpen: boolean) => void;
@@ -87,6 +97,15 @@ export class BookTransitionManager {
   // 获取当前状态
   public get state(): BookTransitionState {
     return this.transitionState;
+  }
+
+  // 判断当前书本装配体或光盘是否需要继续渲染下一帧
+  public needsAnimationFrame(): boolean {
+    if (this.transitionState === 'idle') return false;
+    if (this.transitionState === 'opened') {
+      return this.hoverEffect.needsAnimationFrame();
+    }
+    return true;
   }
 
   // 获取当前过渡是否处于进行中（阻止切卡等冲突交互）
@@ -175,21 +194,26 @@ export class BookTransitionManager {
    * 创建独立的 3D 实体光盘网格模型
    * @param themeMode 主题模式
    * @param frontImage 封面正面原始图像
+   * @param renderer 可选 WebGLRenderer，用于提前预上传纹理
    */
   private createDiscMesh(
     themeMode: ThemeMode,
-    frontImage?: HTMLCanvasElement | HTMLImageElement
+    frontImage?: HTMLCanvasElement | HTMLImageElement,
+    renderer?: THREE.WebGLRenderer
   ): THREE.Mesh {
     const W = CARD_CONFIG.width;
     const { disc, canvas } = BOOK_ANIM_CONFIG;
     const discDiameterWorld = ((2 * disc.outerRadius) / canvas.width) * W;
-    const discGeo = new THREE.PlaneGeometry(discDiameterWorld, discDiameterWorld);
-    this.bookCreatedGeometries.push(discGeo);
+    if (!this.sharedDiscGeo) {
+      this.sharedDiscGeo = new THREE.PlaneGeometry(discDiameterWorld, discDiameterWorld);
+    }
+    const discGeo = this.sharedDiscGeo;
 
     const discCanvas = createDiscCanvas(themeMode, frontImage);
     const discTex = new THREE.CanvasTexture(discCanvas);
     discTex.colorSpace = THREE.SRGBColorSpace;
     this.bookCreatedTextures.push(discTex);
+    renderer?.initTexture(discTex);
 
     const discMat = new THREE.MeshBasicMaterial({
       map: discTex,
@@ -206,14 +230,17 @@ export class BookTransitionManager {
     const discMesh = new THREE.Mesh(discGeo, discMat);
     discMesh.rotation.order = 'ZYX';
 
-    // 创建独立的光盘各向异性彩虹激光反射光斑网格
-    const discSheenCanvas = createDiscSheenCanvas();
-    const discSheenTex = new THREE.CanvasTexture(discSheenCanvas);
-    discSheenTex.colorSpace = THREE.SRGBColorSpace;
-    this.bookCreatedTextures.push(discSheenTex);
+    // 创建或复用光盘各向异性彩虹激光反射光斑贴图
+    if (!this.sharedDiscSheenTex) {
+      const discSheenCanvas = createDiscSheenCanvas();
+      const discSheenTex = new THREE.CanvasTexture(discSheenCanvas);
+      discSheenTex.colorSpace = THREE.SRGBColorSpace;
+      renderer?.initTexture(discSheenTex);
+      this.sharedDiscSheenTex = discSheenTex;
+    }
 
     const discSheenMat = new THREE.MeshBasicMaterial({
-      map: discSheenTex,
+      map: this.sharedDiscSheenTex,
       transparent: true,
       depthWrite: false,
       side: THREE.FrontSide,
@@ -239,12 +266,14 @@ export class BookTransitionManager {
    * @param selectedMesh 当前选中的卡片网格
    * @param plasticEdgeMat 默认塑料边框材质
    * @param themeMode 主题模式
+   * @param renderer 可选 WebGLRenderer，用于提前预上传纹理
    */
   private createBookAssembly(
     movie: CoverflowMovie,
     selectedMesh: CardMesh,
     plasticEdgeMat: THREE.Material,
-    themeMode: ThemeMode
+    themeMode: ThemeMode,
+    renderer?: THREE.WebGLRenderer
   ): THREE.Group {
     const group = new THREE.Group();
     const W = CARD_CONFIG.width;
@@ -262,8 +291,9 @@ export class BookTransitionManager {
     // 1. 书本封面与托盘底盒总成 (Tray Assembly)
     const coverGroup = new THREE.Group();
     const baseDepth = D - coverThickness;
-    const trayGeo = new THREE.BoxGeometry(W, H, baseDepth);
-    this.bookCreatedGeometries.push(trayGeo);
+    if (!this.sharedTrayGeo) {
+      this.sharedTrayGeo = new THREE.BoxGeometry(W, H, baseDepth);
+    }
 
     const frontImage =
       frontMat instanceof THREE.MeshBasicMaterial && frontMat.map?.image
@@ -279,6 +309,7 @@ export class BookTransitionManager {
     rightInsideTex.magFilter = THREE.LinearFilter;
     rightInsideTex.needsUpdate = true;
     this.bookCreatedTextures.push(rightInsideTex);
+    renderer?.initTexture(rightInsideTex);
 
     const rightInsideMat = this.registerCoverMaterial(
       new THREE.MeshBasicMaterial({
@@ -293,7 +324,7 @@ export class BookTransitionManager {
     const spineMatClone = this.createManagedCoverMaterial(spineMat);
     const backMatClone = this.createManagedCoverMaterial(backMat);
 
-    const trayMesh = new THREE.Mesh(trayGeo, [
+    const trayMesh = new THREE.Mesh(this.sharedTrayGeo, [
       edgeMat, // +X 右侧边
       spineMatClone, // -X 左侧书脊
       edgeMat, // +Y 顶部边
@@ -317,6 +348,7 @@ export class BookTransitionManager {
     leftInsideTex.magFilter = THREE.LinearFilter;
     leftInsideTex.needsUpdate = true;
     this.bookCreatedTextures.push(leftInsideTex);
+    renderer?.initTexture(leftInsideTex);
 
     const insideLeftMat = this.registerCoverMaterial(
       new THREE.MeshBasicMaterial({
@@ -327,10 +359,11 @@ export class BookTransitionManager {
       })
     );
 
-    // 正面封面单板 (+Z 闭合时朝向相机)
-    const frontPlateGeo = new THREE.PlaneGeometry(W, H);
-    this.bookCreatedGeometries.push(frontPlateGeo);
+    if (!this.sharedPlateGeo) {
+      this.sharedPlateGeo = new THREE.PlaneGeometry(W, H);
+    }
 
+    // 正面封面单板 (+Z 闭合时朝向相机)
     const frontPlateMat =
       frontMat instanceof THREE.MeshBasicMaterial
         ? new THREE.MeshBasicMaterial({
@@ -345,15 +378,12 @@ export class BookTransitionManager {
     frontPlateMat.opacity = 1.0;
     this.registerCoverMaterial(frontPlateMat);
 
-    const frontPlate = new THREE.Mesh(frontPlateGeo, frontPlateMat);
+    const frontPlate = new THREE.Mesh(this.sharedPlateGeo, frontPlateMat);
     frontPlate.position.set(W / 2, 0, coverThickness);
     pivot.add(frontPlate);
 
     // 内衬背面单板 (展开到 -180° 后朝向相机)
-    const insidePlateGeo = new THREE.PlaneGeometry(W, H);
-    this.bookCreatedGeometries.push(insidePlateGeo);
-
-    const insidePlate = new THREE.Mesh(insidePlateGeo, insideLeftMat);
+    const insidePlate = new THREE.Mesh(this.sharedPlateGeo, insideLeftMat);
     insidePlate.position.set(W / 2, 0, 0);
     insidePlate.rotation.y = Math.PI;
     pivot.add(insidePlate);
@@ -364,26 +394,33 @@ export class BookTransitionManager {
     group.add(coverGroup);
 
     // 3. 独立 3D 实体光盘网格与柔和立体投影
-    const discMesh = this.createDiscMesh(themeMode, frontImage);
+    const discMesh = this.createDiscMesh(themeMode, frontImage, renderer);
     discMesh.renderOrder = 10;
     const restY = (0.5 - BOOK_ANIM_CONFIG.disc.centerY / BOOK_ANIM_CONFIG.canvas.height) * H;
     const restZ = D / 2 - coverThickness + 0.003;
     this.bookDiscRestPos.set(0, restY, restZ);
     discMesh.position.copy(this.bookDiscRestPos);
 
-    // 柔和投影网格
-    const discDiameterWorld =
-      ((2 * BOOK_ANIM_CONFIG.disc.outerRadius) / BOOK_ANIM_CONFIG.canvas.width) * W;
-    const shadowGeo = new THREE.PlaneGeometry(discDiameterWorld * 1.06, discDiameterWorld * 1.06);
-    this.bookCreatedGeometries.push(shadowGeo);
+    // 复用静态柔和投影几何体与径向渐变纹理
+    if (!this.sharedShadowGeo) {
+      const discDiameterWorld =
+        ((2 * BOOK_ANIM_CONFIG.disc.outerRadius) / BOOK_ANIM_CONFIG.canvas.width) * W;
+      this.sharedShadowGeo = new THREE.PlaneGeometry(
+        discDiameterWorld * 1.06,
+        discDiameterWorld * 1.06
+      );
+    }
 
-    const shadowCanvas = createDiscShadowCanvas();
-    const shadowTex = new THREE.CanvasTexture(shadowCanvas);
-    shadowTex.colorSpace = THREE.SRGBColorSpace;
-    this.bookCreatedTextures.push(shadowTex);
+    if (!this.sharedDiscShadowTex) {
+      const shadowCanvas = createDiscShadowCanvas();
+      const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+      shadowTex.colorSpace = THREE.SRGBColorSpace;
+      renderer?.initTexture(shadowTex);
+      this.sharedDiscShadowTex = shadowTex;
+    }
 
     const shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTex,
+      map: this.sharedDiscShadowTex,
       transparent: true,
       opacity: 0.22,
       depthWrite: false,
@@ -391,7 +428,7 @@ export class BookTransitionManager {
     });
     this.bookCreatedMaterials.push(shadowMat);
 
-    const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    const shadowMesh = new THREE.Mesh(this.sharedShadowGeo, shadowMat);
     shadowMesh.renderOrder = 9;
     shadowMesh.position.set(0, restY, restZ - 0.0015);
     group.add(shadowMesh);
@@ -410,10 +447,10 @@ export class BookTransitionManager {
     plasticEdgeMat: THREE.Material,
     themeMode: ThemeMode,
     scene: THREE.Scene,
-    onHideOtherCards: () => void
+    onHideOtherCards: () => void,
+    renderer?: THREE.WebGLRenderer
   ): void {
     this.transitionState = 'opening';
-    this.openStartTime = performance.now();
     this.bookOpenOnComplete = options.onComplete;
     this.narrowOpenInertiaStartTime = 0;
     this.narrowCloseInertiaStartTime = 0;
@@ -430,12 +467,16 @@ export class BookTransitionManager {
       options.movie,
       selectedMesh,
       plasticEdgeMat,
-      themeMode
+      themeMode,
+      renderer
     );
     this.bookAssembly.position.copy(selectedMesh.position);
     this.bookAssembly.rotation.set(0, 0, 0);
     this.bookAssembly.scale.copy(selectedMesh.scale);
     scene.add(this.bookAssembly);
+
+    // 延迟至首帧动画更新再锁定展开起始时间，避免贴图绘制与 GPU 上传耗时导致跳帧
+    this.openStartTime = 0;
 
     this.onCoverStateChange?.(true);
   }
@@ -449,6 +490,7 @@ export class BookTransitionManager {
    * @param scene Three.js 场景对象
    * @param onHideOtherCards 隐藏背景卡片回调
    * @param toPlay 是否在展开完成后连贯过渡到视频播放
+   * @param renderer 可选 WebGLRenderer，用于预上传贴图
    */
   private prepareCoverTransition(
     options: BookOpenTransitionOptions,
@@ -457,7 +499,8 @@ export class BookTransitionManager {
     themeMode: ThemeMode,
     scene: THREE.Scene,
     onHideOtherCards: () => void,
-    toPlay: boolean
+    toPlay: boolean,
+    renderer?: THREE.WebGLRenderer
   ): void {
     this.isOpeningToPlay = toPlay;
 
@@ -483,7 +526,8 @@ export class BookTransitionManager {
       plasticEdgeMat,
       themeMode,
       scene,
-      onHideOtherCards
+      onHideOtherCards,
+      renderer
     );
   }
 
@@ -495,6 +539,7 @@ export class BookTransitionManager {
    * @param themeMode 主题模式
    * @param scene Three.js 场景对象
    * @param onHideOtherCards 隐藏背景卡片回调
+   * @param renderer 可选 WebGLRenderer，用于预上传贴图
    */
   public openCover(
     options: BookOpenTransitionOptions,
@@ -502,7 +547,8 @@ export class BookTransitionManager {
     plasticEdgeMat: THREE.Material,
     themeMode: ThemeMode,
     scene: THREE.Scene,
-    onHideOtherCards: () => void
+    onHideOtherCards: () => void,
+    renderer?: THREE.WebGLRenderer
   ): void {
     if (this.isCoverOpen || !selectedMesh) return;
     this.prepareCoverTransition(
@@ -512,7 +558,8 @@ export class BookTransitionManager {
       themeMode,
       scene,
       onHideOtherCards,
-      false
+      false,
+      renderer
     );
   }
 
@@ -525,6 +572,7 @@ export class BookTransitionManager {
    * @param themeMode 主题模式
    * @param scene Three.js 场景对象
    * @param onHideOtherCards 隐藏背景卡片回调
+   * @param renderer 可选 WebGLRenderer，用于预上传贴图
    */
   public play(
     options: BookOpenTransitionOptions,
@@ -532,7 +580,8 @@ export class BookTransitionManager {
     plasticEdgeMat: THREE.Material,
     themeMode: ThemeMode,
     scene: THREE.Scene,
-    onHideOtherCards: () => void
+    onHideOtherCards: () => void,
+    renderer?: THREE.WebGLRenderer
   ): void {
     if (this.transitionState === 'opened') {
       this.playFromOpened(options.onComplete);
@@ -551,7 +600,8 @@ export class BookTransitionManager {
       themeMode,
       scene,
       onHideOtherCards,
-      true
+      true,
+      renderer
     );
   }
 
@@ -713,6 +763,7 @@ export class BookTransitionManager {
    * @param cardLerpSpeed 插值速度
    * @param selectedMesh 当前选中的卡片网格
    * @param scene Three.js 场景对象
+   * @param frameScale 当前帧相对 60FPS 基准帧的倍率 (dt * 60)
    */
   private updateBookTransition(
     now: number,
@@ -720,7 +771,8 @@ export class BookTransitionManager {
     isNarrow: boolean,
     cardLerpSpeed: number,
     selectedMesh: CardMesh | undefined,
-    scene: THREE.Scene
+    scene: THREE.Scene,
+    frameScale = 1
   ): void {
     if (!this.bookAssembly || !this.bookFrontCoverPivot) return;
 
@@ -729,6 +781,9 @@ export class BookTransitionManager {
 
     // 1. 展开过程 (Phase 1)
     if (this.transitionState === 'opening') {
+      if (this.openStartTime === 0) {
+        this.openStartTime = now;
+      }
       const openDuration = isNarrow
         ? narrow.duration * narrow.slideOutRatio
         : wide.duration * wide.coverOpenRatio;
@@ -807,7 +862,7 @@ export class BookTransitionManager {
         this.bookCoverGroup.position.y = 0;
       }
       const restPos = isNarrow
-        ? new THREE.Vector3(this.bookDiscRestPos.x, exitY, this.bookDiscRestPos.z)
+        ? this.tempNarrowRestPos.set(this.bookDiscRestPos.x, exitY, this.bookDiscRestPos.z)
         : this.bookDiscRestPos;
 
       this.hoverEffect.update(
@@ -815,7 +870,8 @@ export class BookTransitionManager {
         this.bookDiscShadowMesh,
         restPos,
         cardLerpSpeed * 1.2,
-        this.bookDiscSheenMesh
+        this.bookDiscSheenMesh,
+        frameScale
       );
       return;
     }
@@ -919,8 +975,9 @@ export class BookTransitionManager {
     if (this.transitionState === 'flying_out') {
       const flyoutZOffset = isNarrow ? narrow.discFlyoutZOffset : wide.discFlyoutZOffset;
       const targetWorldZ = this.bookStartPos.z + flyoutZOffset;
-      const targetWorldCenter = new THREE.Vector3(0, camera.position.y, targetWorldZ);
-      const targetLocal = this.bookAssembly.worldToLocal(targetWorldCenter.clone());
+      const targetLocal = this.bookAssembly.worldToLocal(
+        this.tempTargetLocal.set(0, camera.position.y, targetWorldZ)
+      );
 
       const flyDuration = isNarrow
         ? narrow.duration * (1 - narrow.slideOutRatio)
@@ -1029,6 +1086,7 @@ export class BookTransitionManager {
    * @param themeMode 主题模式
    * @param scene 场景
    * @param onHideOtherCards 隐藏背景卡片回调
+   * @param renderer 可选 WebGLRenderer，用于预上传贴图
    */
   private updatePreFlipTransition(
     now: number,
@@ -1036,23 +1094,13 @@ export class BookTransitionManager {
     plasticEdgeMat: THREE.Material,
     themeMode: ThemeMode,
     scene: THREE.Scene,
-    onHideOtherCards: () => void
+    onHideOtherCards: () => void,
+    renderer?: THREE.WebGLRenderer
   ): void {
     const selectedMesh = this.preFlipSelectedMesh;
     if (!selectedMesh) {
       this.transitionState = 'idle';
-      const opts = this.preFlipOptions;
       this.preFlipOptions = null;
-      if (opts) {
-        this.startAssemblyAndOpen(
-          opts,
-          selectedMesh!,
-          plasticEdgeMat,
-          themeMode,
-          scene,
-          onHideOtherCards
-        );
-      }
       return;
     }
 
@@ -1085,7 +1133,8 @@ export class BookTransitionManager {
           plasticEdgeMat,
           themeMode,
           scene,
-          onHideOtherCards
+          onHideOtherCards,
+          renderer
         );
       }
     }
@@ -1102,6 +1151,8 @@ export class BookTransitionManager {
    * @param scene 场景对象
    * @param selectedMesh 当前选中的卡片网格
    * @param onHideOtherCards 隐藏背景卡片回调
+   * @param renderer 可选 WebGLRenderer，用于预上传贴图
+   * @param frameScale 当前帧相对 60FPS 基准帧的倍率 (dt * 60)
    */
   public update(
     now: number,
@@ -1112,7 +1163,9 @@ export class BookTransitionManager {
     themeMode: ThemeMode,
     scene: THREE.Scene,
     selectedMesh: CardMesh | undefined,
-    onHideOtherCards: () => void
+    onHideOtherCards: () => void,
+    renderer?: THREE.WebGLRenderer,
+    frameScale = 1
   ): void {
     if (this.transitionState === 'idle') return;
 
@@ -1123,10 +1176,19 @@ export class BookTransitionManager {
         plasticEdgeMat,
         themeMode,
         scene,
-        onHideOtherCards
+        onHideOtherCards,
+        renderer
       );
     } else {
-      this.updateBookTransition(now, camera, isNarrow, cardLerpSpeed, selectedMesh, scene);
+      this.updateBookTransition(
+        now,
+        camera,
+        isNarrow,
+        cardLerpSpeed,
+        selectedMesh,
+        scene,
+        frameScale
+      );
     }
   }
 
@@ -1205,9 +1267,6 @@ export class BookTransitionManager {
     this.bookCreatedMaterials.forEach((m) => m.dispose());
     this.bookCreatedMaterials = [];
 
-    this.bookCreatedGeometries.forEach((g) => g.dispose());
-    this.bookCreatedGeometries = [];
-
     if (selectedMesh) {
       selectedMesh.visible = true;
       if (selectedMesh.reflectionMesh) {
@@ -1221,11 +1280,24 @@ export class BookTransitionManager {
   }
 
   /**
-   * 完全销毁管理器
+   * 完全销毁管理器并释放持久化缓存的静态几何体与贴图
    * @param scene Three.js 场景对象
    */
   public destroy(scene: THREE.Scene): void {
     this.reset(undefined, scene);
     this.onCoverStateChange = undefined;
+
+    this.sharedTrayGeo?.dispose();
+    this.sharedTrayGeo = null;
+    this.sharedPlateGeo?.dispose();
+    this.sharedPlateGeo = null;
+    this.sharedDiscGeo?.dispose();
+    this.sharedDiscGeo = null;
+    this.sharedShadowGeo?.dispose();
+    this.sharedShadowGeo = null;
+    this.sharedDiscSheenTex?.dispose();
+    this.sharedDiscSheenTex = null;
+    this.sharedDiscShadowTex?.dispose();
+    this.sharedDiscShadowTex = null;
   }
 }
