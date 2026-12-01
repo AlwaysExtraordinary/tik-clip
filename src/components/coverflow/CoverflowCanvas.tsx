@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useRef } from 'react';
+import { Clip } from '@/types/clip';
 import { CoverflowScene } from './three/coverflowScene';
 import { CoverflowMovie, ViewMode, ViewState } from './types';
 
@@ -7,6 +8,7 @@ interface CoverflowCanvasProps {
   onMovieChange?: (movie: CoverflowMovie | null, index: number, total: number) => void;
   onStateChange?: (state: ViewState) => void;
   onPlayVideo?: (videoId: string) => void;
+  onPlayClip?: (videoId: string, clip: Clip) => void;
   onCoverOpenChange?: (isOpen: boolean) => void;
   showPreview?: boolean;
   loopScroll?: boolean;
@@ -24,6 +26,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     onMovieChange,
     onStateChange,
     onPlayVideo,
+    onPlayClip,
     onCoverOpenChange,
     showPreview,
     loopScroll,
@@ -38,6 +41,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
   const onStateChangeRef = useRef(onStateChange);
   const onSceneReadyRef = useRef(onSceneReady);
   const onPlayVideoRef = useRef(onPlayVideo);
+  const onPlayClipRef = useRef(onPlayClip);
   const onCoverOpenChangeRef = useRef(onCoverOpenChange);
   const showPreviewRef = useRef(showPreview);
   const loopScrollRef = useRef(loopScroll);
@@ -48,6 +52,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     onStateChangeRef.current = onStateChange;
     onSceneReadyRef.current = onSceneReady;
     onPlayVideoRef.current = onPlayVideo;
+    onPlayClipRef.current = onPlayClip;
     onCoverOpenChangeRef.current = onCoverOpenChange;
     showPreviewRef.current = showPreview;
     loopScrollRef.current = loopScroll;
@@ -89,6 +94,9 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
       },
       (isOpen) => {
         onCoverOpenChangeRef.current?.(isOpen);
+      },
+      (videoId, clip) => {
+        onPlayClipRef.current?.(videoId, clip);
       }
     );
 

@@ -1,3 +1,4 @@
+import { Clip } from '@/types/clip';
 import { Video, VideoLink } from '@/types/video';
 
 /** 视图状态枚举：列表侧视 -> 正面展开 -> 放大聚焦 */
@@ -21,5 +22,6 @@ export interface CoverflowMovie {
   actor?: string;
   description?: string;
   links?: VideoLink[];
+  clips?: Clip[];
   video: Video;
 }

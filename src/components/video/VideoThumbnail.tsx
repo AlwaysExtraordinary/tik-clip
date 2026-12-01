@@ -1,14 +1,35 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Icon } from '@iconify/react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/utils/cn';
 import { useSettingsStore } from '@/stores/settingsStore';
+
+export interface CoverPreviewTriggerPayload {
+  /** 原网格封面卡片容器节点 */
+  sourceEl: HTMLElement;
+  /** 触发放大的按钮节点 */
+  triggerEl: HTMLElement | null;
+  /** 已加载的封面 Object URL */
+  initialImageUrl: string | null;
+  /** 封面自然宽度 */
+  naturalWidth: number;
+  /** 封面自然高度 */
+  naturalHeight: number;
+  /** 当前缩略图是否处于单页正面裁剪状态 */
+  isFrontCoverCropped: boolean;
+  /** 点击瞬间测量的源卡片矩形 */
+  initialRect: DOMRect;
+  /** 点击瞬间测量的源卡片圆角（px） */
+  initialBorderRadius: number;
+}
 
 interface VideoThumbnailProps {
   thumbnailBlob?: Blob;
   alt: string;
   className?: string;
   hasCover?: boolean; // 是否拥有独立封面图片文件
-  onOpenCoverPreview?: () => void;
+  isPreviewing?: boolean; // 当前是否正处于 3D 翻转放大预览状态（原位置留白）
+  onOpenCoverPreview?: (payload: CoverPreviewTriggerPayload) => void;
 }
 
 export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
@@ -16,13 +37,16 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   alt,
   className = '',
   hasCover = false,
+  isPreviewing = false,
   onOpenCoverPreview,
 }) => {
+  const { t } = useTranslation();
   const { showSinglePageCover } = useSettingsStore();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [isSpread, setIsSpread] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
 
   // 懒加载观察器
   useEffect(() => {
@@ -47,6 +71,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   useEffect(() => {
     if (!isVisible || !thumbnailBlob) {
       setImageUrl(null);
+      setIsSpread(false);
       return;
     }
 
@@ -58,37 +83,53 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
     };
   }, [thumbnailBlob, isVisible]);
 
-  // 检测图片是否为宽幅封套展开图 (宽高比 > 1.25)
-  useEffect(() => {
-    if (!imageUrl) {
-      setIsSpread(false);
-      return;
-    }
-    const img = new Image();
-    img.onload = () => {
-      if (img.naturalWidth && img.naturalHeight) {
-        setIsSpread(img.naturalWidth / img.naturalHeight > 1.25);
-      }
-    };
-    img.src = imageUrl;
-  }, [imageUrl]);
-
   // 判断是否应用 Coverflow 正面单页封面裁剪（开启单页封面、有真实封面且为展开图）
   const isFrontCoverCropped = showSinglePageCover && hasCover && isSpread;
+
+  /**
+   * 点击右上角放大按钮：采集当前卡片几何位置与封面尺寸并触发 3D 翻转预览
+   * @param e 按钮点击事件
+   */
+  const handleExpandClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // 阻止事件冒泡，避免触发父级点击跳转至视频详情
+    e.stopPropagation();
+    const sourceEl = containerRef.current;
+    if (!sourceEl || !onOpenCoverPreview) return;
+
+    const initialRect = sourceEl.getBoundingClientRect();
+    const parsedRadius = Number.parseFloat(getComputedStyle(sourceEl).borderRadius);
+    const imgEl = imgRef.current;
+
+    onOpenCoverPreview({
+      sourceEl,
+      triggerEl: e.currentTarget,
+      initialImageUrl: imageUrl,
+      naturalWidth: imgEl?.naturalWidth ?? 0,
+      naturalHeight: imgEl?.naturalHeight ?? 0,
+      isFrontCoverCropped,
+      initialRect,
+      initialBorderRadius: Number.isFinite(parsedRadius) ? parsedRadius : 8,
+    });
+  };
 
   return (
     <div
       ref={containerRef}
+      aria-hidden={isPreviewing || undefined}
       className={cn(
-        `bg-surface border-border shadow-subtle group/cover hover:shadow-card relative flex w-full 
-        cursor-pointer items-center justify-center overflow-hidden rounded-lg border transition-all
-        duration-300 ease-out hover:-translate-y-1`,
+        `bg-surface border-border shadow-subtle group/cover hover:shadow-card relative flex w-full
+        cursor-pointer items-center justify-center overflow-hidden rounded-lg border
+        transition-[translate,box-shadow] duration-300 ease-out`,
+        !isPreviewing && 'hover:-translate-y-1',
+        // 放大预览期间原位置留白占位，不引起网格回流且无残留重影
+        isPreviewing && 'opacity-0 pointer-events-none',
         showSinglePageCover ? 'aspect-379.5/540' : 'aspect-800/540',
         className
       )}
     >
       {imageUrl ? (
         <img
+          ref={imgRef}
           src={imageUrl}
           alt={alt}
           className={cn(
@@ -109,17 +150,16 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
         </div>
       )}
 
-      <div
-        className="bg-surface/40 backdrop-blur-md absolute top-1.5 right-1.5 rounded-full p-1 opacity-0 transition-opacity 
-        transition-colors duration-300 ease-out group-hover/cover:opacity-100 hover:bg-surface/80"
-        onClick={(e) => {
-          // 阻止事件冒泡，避免触发父级点击事件
-          e.stopPropagation();
-          onOpenCoverPreview?.();
-        }}
+      <button
+        type="button"
+        tabIndex={isPreviewing ? -1 : 0}
+        aria-label={t('videos.viewCover')}
+        title={t('videos.viewCover')}
+        className="bg-surface/40 backdrop-blur-md absolute top-1.5 right-1.5 rounded-full p-1 opacity-0 transition-[opacity,background-color] duration-300 ease-out group-hover/cover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent hover:bg-surface/80 cursor-pointer"
+        onClick={handleExpandClick}
       >
-        <Icon icon="lucide:maximize-2" className="text-foreground h-4 w-4" />
-      </div>
+        <Icon icon="lucide:maximize-2" className="text-foreground h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 };

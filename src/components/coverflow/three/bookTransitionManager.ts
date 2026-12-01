@@ -7,15 +7,24 @@
 
 import * as THREE from 'three';
 import i18n from '@/i18n';
+import { Clip } from '@/types/clip';
 import { CoverflowMovie } from '../types';
 import {
+  createClipHoverCanvas,
   createDiscCanvas,
   createDiscShadowCanvas,
   createDiscSheenCanvas,
   createLeftInsideCanvas,
   createRightInsideCanvas,
+  getLeftInsideClipHitRegions,
+  LeftInsideClipHitRegion,
 } from './bookCanvasGenerators';
 import { BOOK_ANIM_CONFIG, CARD_CONFIG, REFLECTION_CONFIG } from './config';
+import {
+  BookThemePalette,
+  createBookThemePalette,
+  extractCoverColorProfile,
+} from './coverThemePalette';
 import { DiscHoverEffect } from './discHoverEffect';
 import {
   clamp,
@@ -31,6 +40,20 @@ import { BookOpenTransitionOptions, CardMesh, ThemeMode } from './types';
 /** 书本装配体过渡生命周期状态 */
 export type BookTransitionState =
   'idle' | 'pre_flipping' | 'opening' | 'opened' | 'closing' | 'flying_out';
+
+/** 展开态点击测试命中结果 */
+export type BookClickResult =
+  | { type: 'disc' }
+  | { type: 'clip'; clip: Clip }
+  | { type: 'cover' }
+  | { type: 'outside' };
+
+/** 展开态指针悬浮检测结果 */
+export interface BookPointerMoveResult {
+  isOverDisc: boolean;
+  isOverClip: boolean;
+  hoverChanged: boolean;
+}
 
 /** 展开态目标三维位姿 */
 interface OpenTargetPose {
@@ -57,19 +80,25 @@ export class BookTransitionManager {
   private bookAssembly: THREE.Group | null = null;
   private bookCoverGroup: THREE.Group | null = null;
   private bookCoverMaterials: THREE.Material[] = [];
+  private bookEdgeMat: THREE.MeshBasicMaterial | null = null;
   private bookLeftInsideMat: THREE.MeshBasicMaterial | null = null;
   private bookRightInsideMat: THREE.MeshBasicMaterial | null = null;
   private bookFrontCoverPivot: THREE.Group | null = null;
+  private bookFrontCoverMesh: THREE.Mesh | null = null;
+  private clipHoverMesh: THREE.Mesh | null = null;
+  private clipHoverMat: THREE.MeshBasicMaterial | null = null;
   private bookDiscMesh: THREE.Mesh | null = null;
   private bookDiscSheenMesh: THREE.Mesh | null = null;
   private bookDiscShadowMesh: THREE.Mesh | null = null;
   private bookDiscRestPos = new THREE.Vector3();
   private bookStartPos = new THREE.Vector3();
 
-  // 当前展开的上下文信息（用于窗口跨断点缩放时按需补全内页纹理）
+  // 当前展开的上下文信息（用于窗口跨断点缩放时按需补全内页纹理与左页片段热区命中）
   private activeMovie: CoverflowMovie | null = null;
   private activeFrontImage?: HTMLCanvasElement | HTMLImageElement;
   private activeThemeMode: ThemeMode = 'dark';
+  private activeClipHitRegions: LeftInsideClipHitRegion[] = [];
+  private hoveredClipId: string | null = null;
 
   // 展开与收合的整体位姿插值状态（支持双页自动居中与任意时刻无缝打断）
   private openStartPos = new THREE.Vector3();
@@ -128,8 +157,10 @@ export class BookTransitionManager {
   private sharedCoverGeo: THREE.BoxGeometry | null = null;
   private sharedDiscGeo: THREE.PlaneGeometry | null = null;
   private sharedShadowGeo: THREE.PlaneGeometry | null = null;
+  private sharedClipHoverGeo: THREE.PlaneGeometry | null = null;
   private sharedDiscSheenTex: THREE.CanvasTexture | null = null;
   private sharedDiscShadowTex: THREE.CanvasTexture | null = null;
+  private sharedClipHoverTex: THREE.CanvasTexture | null = null;
 
   // 最近一次展开/预热的影片动态贴图缓存（重复展开零重绘、零 GPU 上传卡顿）
   private cachedTexturesKey: string | null = null;
@@ -236,6 +267,17 @@ export class BookTransitionManager {
     const desc = movie.description ?? movie.video?.description ?? '';
     const actor = movie.actor ?? movie.video?.actor ?? '';
     const category = movie.category ?? movie.video?.category ?? '';
+    const duration = Math.floor(movie.video?.duration ?? 0);
+    const clipsCount = movie.clips?.length ?? movie.video?.clipsCount ?? 0;
+    const clipsSig = Array.isArray(movie.clips)
+      ? movie.clips
+          .slice(0, 8)
+          .map(
+            (c) =>
+              `${c.id}:${Math.floor(c.startTime)}-${Math.floor(c.endTime)}:${(c.tags || []).join(',')}`
+          )
+          .join(';')
+      : '';
     return [
       movie.id,
       themeMode,
@@ -244,9 +286,21 @@ export class BookTransitionManager {
       actor,
       category,
       desc,
+      duration,
+      clipsCount,
+      clipsSig,
       movie.textureUrl,
       hasFrontImage ? '1' : '0',
     ].join('|');
+  }
+
+  // 解析当前封面图像在目标主题模式下的动态内页配色板
+  private resolvePalette(
+    frontImage: HTMLCanvasElement | HTMLImageElement | undefined,
+    themeMode: ThemeMode
+  ): BookThemePalette {
+    const profile = frontImage ? extractCoverColorProfile(frontImage) : null;
+    return createBookThemePalette(profile, themeMode === 'dark');
   }
 
   // 确保静态共享贴图（光盘光斑与投影）已创建并预上传至 GPU
@@ -266,6 +320,17 @@ export class BookTransitionManager {
       renderer?.initTexture(shadowTex);
       this.sharedDiscShadowTex = shadowTex;
     }
+
+    if (!this.sharedClipHoverTex) {
+      const hoverCanvas = createClipHoverCanvas();
+      const hoverTex = new THREE.CanvasTexture(hoverCanvas);
+      hoverTex.colorSpace = THREE.SRGBColorSpace;
+      hoverTex.generateMipmaps = false;
+      hoverTex.minFilter = THREE.LinearFilter;
+      hoverTex.magFilter = THREE.LinearFilter;
+      renderer?.initTexture(hoverTex);
+      this.sharedClipHoverTex = hoverTex;
+    }
   }
 
   // 释放缓存的影片动态内页与光盘贴图
@@ -280,24 +345,88 @@ export class BookTransitionManager {
   }
 
   /**
+   * 响应深浅主题切换：清空缓存，若当前正处于封面展开态则实时热更新内页、光盘与盒体边框主题色
+   * @param themeMode 目标主题模式
+   * @param isNarrow 当前是否为窄屏布局
+   * @param renderer 可选 WebGLRenderer 实例
+   */
+  public setTheme(
+    themeMode: ThemeMode,
+    isNarrow: boolean,
+    renderer?: THREE.WebGLRenderer
+  ): void {
+    this.activeThemeMode = themeMode;
+    this.invalidateTextureCache();
+
+    if (!this.bookAssembly || !this.activeMovie) return;
+
+    const palette = this.resolvePalette(this.activeFrontImage, themeMode);
+    const { leftTex, rightTex, discTex } = this.ensureBookTextures(
+      this.activeMovie,
+      this.activeFrontImage,
+      themeMode,
+      !isNarrow,
+      renderer,
+      palette
+    );
+
+    if (this.bookEdgeMat) {
+      this.bookEdgeMat.color.set(palette.caseEdge);
+    }
+
+    if (this.clipHoverMat) {
+      this.clipHoverMat.color.set(palette.accent);
+      this.clipHoverMat.opacity = themeMode === 'dark' ? 0.14 : 0.11;
+    }
+
+    if (this.bookLeftInsideMat) {
+      this.bookLeftInsideMat.map = leftTex;
+      if (!leftTex) {
+        this.bookLeftInsideMat.color.set(palette.pageBg);
+      }
+      this.bookLeftInsideMat.needsUpdate = true;
+    }
+
+    if (this.bookRightInsideMat) {
+      this.bookRightInsideMat.map = rightTex;
+      if (!rightTex) {
+        this.bookRightInsideMat.color.set(palette.pageBg);
+      }
+      this.bookRightInsideMat.needsUpdate = true;
+    }
+
+    if (this.bookDiscMesh) {
+      const discMat = this.bookDiscMesh.material as THREE.MeshBasicMaterial;
+      if (discMat) {
+        discMat.map = discTex;
+        discMat.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
    * 获取或按需生成当前影片的缓存贴图（支持窄屏跳过无用内页绘制与宽屏懒加载补齐）
    * @param movie 电影数据
    * @param frontImage 封面正面原始图像
    * @param themeMode 主题模式
    * @param needInsidePages 是否需要生成左右内页贴图（宽屏需要，窄屏可跳过）
    * @param renderer 可选 WebGLRenderer，用于预上传纹理
+   * @param paletteOverride 可选外部已解析的主题配色板
    */
   private ensureBookTextures(
     movie: CoverflowMovie,
     frontImage: HTMLCanvasElement | HTMLImageElement | undefined,
     themeMode: ThemeMode,
     needInsidePages: boolean,
-    renderer?: THREE.WebGLRenderer
+    renderer?: THREE.WebGLRenderer,
+    paletteOverride?: BookThemePalette
   ): {
     leftTex: THREE.CanvasTexture | null;
     rightTex: THREE.CanvasTexture | null;
     discTex: THREE.CanvasTexture;
+    palette: BookThemePalette;
   } {
+    const palette = paletteOverride ?? this.resolvePalette(frontImage, themeMode);
     const key = this.buildTextureCacheKey(movie, themeMode, Boolean(frontImage));
     if (this.cachedTexturesKey !== key) {
       this.invalidateTextureCache();
@@ -305,7 +434,7 @@ export class BookTransitionManager {
     }
 
     if (!this.cachedDiscTex) {
-      const discCanvas = createDiscCanvas(themeMode, frontImage);
+      const discCanvas = createDiscCanvas(themeMode, frontImage, palette);
       const discTex = new THREE.CanvasTexture(discCanvas);
       discTex.colorSpace = THREE.SRGBColorSpace;
       renderer?.initTexture(discTex);
@@ -314,7 +443,7 @@ export class BookTransitionManager {
 
     if (needInsidePages) {
       if (!this.cachedRightTex) {
-        const rightInsideCanvas = createRightInsideCanvas(movie, themeMode);
+        const rightInsideCanvas = createRightInsideCanvas(movie, themeMode, frontImage, palette);
         const rightInsideTex = new THREE.CanvasTexture(rightInsideCanvas);
         rightInsideTex.colorSpace = THREE.SRGBColorSpace;
         rightInsideTex.generateMipmaps = false;
@@ -326,7 +455,7 @@ export class BookTransitionManager {
       }
 
       if (!this.cachedLeftTex) {
-        const leftInsideCanvas = createLeftInsideCanvas(movie, themeMode);
+        const leftInsideCanvas = createLeftInsideCanvas(movie, themeMode, frontImage, palette);
         const leftInsideTex = new THREE.CanvasTexture(leftInsideCanvas);
         leftInsideTex.colorSpace = THREE.SRGBColorSpace;
         leftInsideTex.generateMipmaps = false;
@@ -342,6 +471,7 @@ export class BookTransitionManager {
       leftTex: this.cachedLeftTex,
       rightTex: this.cachedRightTex,
       discTex: this.cachedDiscTex,
+      palette,
     };
   }
 
@@ -363,13 +493,14 @@ export class BookTransitionManager {
   ): boolean {
     if (this.transitionState !== 'idle' || !movie || !selectedMesh) return false;
 
-    // 步骤 1：静态共享光斑与柔和阴影贴图
-    if (!this.sharedDiscSheenTex || !this.sharedDiscShadowTex) {
+    // 步骤 1：静态共享光斑、柔和阴影与片段行圆角悬停贴图
+    if (!this.sharedDiscSheenTex || !this.sharedDiscShadowTex || !this.sharedClipHoverTex) {
       this.ensureSharedTextures(renderer);
       return true;
     }
 
     const frontImage = this.extractFrontImage(selectedMesh);
+    const palette = this.resolvePalette(frontImage, themeMode);
     const key = this.buildTextureCacheKey(movie, themeMode, Boolean(frontImage));
     if (this.cachedTexturesKey !== key) {
       this.invalidateTextureCache();
@@ -378,7 +509,7 @@ export class BookTransitionManager {
 
     // 步骤 2：独立 3D 实体光盘贴图
     if (!this.cachedDiscTex) {
-      const discCanvas = createDiscCanvas(themeMode, frontImage);
+      const discCanvas = createDiscCanvas(themeMode, frontImage, palette);
       const discTex = new THREE.CanvasTexture(discCanvas);
       discTex.colorSpace = THREE.SRGBColorSpace;
       renderer?.initTexture(discTex);
@@ -390,7 +521,7 @@ export class BookTransitionManager {
 
     // 步骤 3：宽屏右侧内页托盘贴图
     if (!this.cachedRightTex) {
-      const rightInsideCanvas = createRightInsideCanvas(movie, themeMode);
+      const rightInsideCanvas = createRightInsideCanvas(movie, themeMode, frontImage, palette);
       const rightInsideTex = new THREE.CanvasTexture(rightInsideCanvas);
       rightInsideTex.colorSpace = THREE.SRGBColorSpace;
       rightInsideTex.generateMipmaps = false;
@@ -404,7 +535,7 @@ export class BookTransitionManager {
 
     // 步骤 4：宽屏左侧内页衬纸贴图
     if (!this.cachedLeftTex) {
-      const leftInsideCanvas = createLeftInsideCanvas(movie, themeMode);
+      const leftInsideCanvas = createLeftInsideCanvas(movie, themeMode, frontImage, palette);
       const leftInsideTex = new THREE.CanvasTexture(leftInsideCanvas);
       leftInsideTex.colorSpace = THREE.SRGBColorSpace;
       leftInsideTex.generateMipmaps = false;
@@ -664,6 +795,7 @@ export class BookTransitionManager {
     const backMat = materials[5] || plasticEdgeMat;
 
     this.bookCoverMaterials = [];
+    this.bookEdgeMat = null;
     this.bookLeftInsideMat = null;
     this.bookRightInsideMat = null;
 
@@ -671,9 +803,11 @@ export class BookTransitionManager {
     this.activeMovie = movie;
     this.activeFrontImage = frontImage;
     this.activeThemeMode = themeMode;
+    this.activeClipHitRegions = getLeftInsideClipHitRegions(movie);
+    this.hoveredClipId = null;
 
     this.ensureSharedTextures(renderer);
-    const { leftTex, rightTex, discTex } = this.ensureBookTextures(
+    const { leftTex, rightTex, discTex, palette } = this.ensureBookTextures(
       movie,
       frontImage,
       themeMode,
@@ -688,10 +822,7 @@ export class BookTransitionManager {
       this.sharedTrayGeo = new THREE.BoxGeometry(W, H, baseDepth);
     }
 
-    const fallbackPageColor =
-      themeMode === 'dark'
-        ? BOOK_ANIM_CONFIG.colors.pageBg.dark
-        : BOOK_ANIM_CONFIG.colors.pageBg.light;
+    const fallbackPageColor = palette.pageBg;
 
     const rightInsideMat = this.registerCoverMaterial(
       new THREE.MeshBasicMaterial({
@@ -703,8 +834,12 @@ export class BookTransitionManager {
     );
     this.bookRightInsideMat = rightInsideMat;
 
-    // 克隆塑料边框、书脊与封底材质
+    // 克隆塑料边框并同步染色为封面主题边框色，避免展开斜视时侧边与内页割裂
     const edgeMat = this.createManagedCoverMaterial(plasticEdgeMat);
+    if (edgeMat instanceof THREE.MeshBasicMaterial) {
+      edgeMat.color.set(palette.caseEdge);
+      this.bookEdgeMat = edgeMat;
+    }
     const spineMatClone = this.createManagedCoverMaterial(spineMat);
     const backMatClone = this.createManagedCoverMaterial(backMat);
 
@@ -762,6 +897,30 @@ export class BookTransitionManager {
       insideLeftMat, // -Z 展开后左侧内页
     ]);
     frontCoverMesh.position.set(W / 2, 0, coverThickness / 2);
+    this.bookFrontCoverMesh = frontCoverMesh;
+
+    // 左内页精选片段行悬停圆角高亮层（纯 3D 半透明圆角贴片，零画布重绘开销）
+    if (!this.sharedClipHoverGeo) {
+      this.sharedClipHoverGeo = new THREE.PlaneGeometry(1, 1);
+    }
+    const clipHoverMat = new THREE.MeshBasicMaterial({
+      color: palette.accent,
+      map: this.sharedClipHoverTex,
+      transparent: true,
+      opacity: themeMode === 'dark' ? 0.14 : 0.11,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.bookCreatedMaterials.push(clipHoverMat);
+    this.clipHoverMat = clipHoverMat;
+
+    const clipHoverMesh = new THREE.Mesh(this.sharedClipHoverGeo, clipHoverMat);
+    clipHoverMesh.visible = false;
+    clipHoverMesh.renderOrder = 11;
+    clipHoverMesh.raycast = () => {};
+    frontCoverMesh.add(clipHoverMesh);
+    this.clipHoverMesh = clipHoverMesh;
+
     pivot.add(frontCoverMesh);
 
     coverGroup.add(pivot);
@@ -1070,6 +1229,7 @@ export class BookTransitionManager {
       this.closeStartSheenOpacity = sheenMat?.opacity ?? 0.85;
     }
 
+    this.clearClipHover();
     this.hoverEffect.stopHover();
     this.transitionState = 'closing';
   }
@@ -1097,6 +1257,7 @@ export class BookTransitionManager {
     }
 
     // 仅停止悬停逻辑而不重置网格，确保从实时悬停微倾抬升姿态无缝起飞
+    this.clearClipHover();
     this.hoverEffect.stopHover();
     this.transitionState = 'flying_out';
   }
@@ -1181,33 +1342,141 @@ export class BookTransitionManager {
     this.hoverEffect.handlePointerUp();
   }
 
-  /**
-   * 处理鼠标悬浮射线检测
-   * @param raycaster Three.js 射线对象
-   */
-  public handlePointerMove(raycaster: THREE.Raycaster): boolean {
-    if (this.transitionState !== 'opened') return false;
-    return this.hoverEffect.handlePointer(raycaster, this.bookDiscMesh);
+  // 清除左内页精选片段行悬停高亮状态
+  public clearClipHover(): boolean {
+    const hadHover = this.hoveredClipId !== null;
+    this.hoveredClipId = null;
+    if (this.clipHoverMesh) {
+      this.clipHoverMesh.visible = false;
+    }
+    return hadHover;
   }
 
   /**
-   * 处理点击测试交互分发
+   * 检测射线是否命中左内页某一条精选片段的可点击热区
    * @param raycaster Three.js 射线对象
    */
-  public handleClick(raycaster: THREE.Raycaster): 'disc' | 'cover' | 'outside' {
-    if (this.transitionState !== 'opened') return 'outside';
+  private hitTestLeftInsideClip(raycaster: THREE.Raycaster): LeftInsideClipHitRegion | null {
+    if (
+      this.transitionState !== 'opened' ||
+      !this.bookFrontCoverMesh ||
+      !this.bookFrontCoverPivot ||
+      this.activeClipHitRegions.length === 0
+    ) {
+      return null;
+    }
+
+    // 仅在宽屏封面已翻开露出左内页时响应左页热区
+    if (Math.abs(this.bookFrontCoverPivot.rotation.y) < Math.PI * 0.8) {
+      return null;
+    }
+
+    const hits = raycaster.intersectObject(this.bookFrontCoverMesh, false);
+    if (hits.length === 0) return null;
+
+    const hit = hits[0];
+    // 材质索引 5 为 BoxGeometry 的 -Z 面（翻开 -180° 后正面朝向相机的左内页）
+    if (hit.face?.materialIndex !== 5 || !hit.uv) {
+      return null;
+    }
+
+    const { width, height } = BOOK_ANIM_CONFIG.canvas;
+    const canvasX = hit.uv.x * width;
+    const canvasY = (1 - hit.uv.y) * height;
+
+    for (const region of this.activeClipHitRegions) {
+      if (
+        canvasX >= region.x &&
+        canvasX <= region.x + region.width &&
+        canvasY >= region.y &&
+        canvasY <= region.y + region.height
+      ) {
+        return region;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 同步左内页片段行悬停高亮条的 3D 位置与显隐状态
+   * @param region 当前命中的片段热区（未命中为 null）
+   * @returns 悬停状态是否发生变化
+   */
+  private updateClipHoverHighlight(region: LeftInsideClipHitRegion | null): boolean {
+    const nextId = region ? region.clip.id : null;
+    const changed = nextId !== this.hoveredClipId;
+    this.hoveredClipId = nextId;
+
+    if (!this.clipHoverMesh) return changed;
+
+    if (!region) {
+      this.clipHoverMesh.visible = false;
+      return changed;
+    }
+
+    const { width: canvasW, height: canvasH } = BOOK_ANIM_CONFIG.canvas;
+    const W = CARD_CONFIG.width;
+    const H = CARD_CONFIG.height;
+    const coverThickness = BOOK_ANIM_CONFIG.thickness;
+
+    const centerX = region.x + region.width / 2;
+    const centerY = region.y + region.height / 2;
+    const localX = (0.5 - centerX / canvasW) * W;
+    const localY = (0.5 - centerY / canvasH) * H;
+    const localW = (region.width / canvasW) * W;
+    const localH = (region.height / canvasH) * H;
+
+    this.clipHoverMesh.position.set(localX, localY, -coverThickness / 2 - 0.0015);
+    this.clipHoverMesh.scale.set(localW, localH, 1);
+    this.clipHoverMesh.visible = true;
+    return changed;
+  }
+
+  /**
+   * 处理鼠标悬浮射线检测（同时检测光盘悬浮与左内页精选片段行悬浮）
+   * @param raycaster Three.js 射线对象
+   */
+  public handlePointerMove(raycaster: THREE.Raycaster): BookPointerMoveResult {
+    if (this.transitionState !== 'opened') {
+      const clipChanged = this.clearClipHover();
+      return { isOverDisc: false, isOverClip: false, hoverChanged: clipChanged };
+    }
+
+    const prevDiscHover = this.hoverEffect.hovered;
+    const isOverDisc = this.hoverEffect.handlePointer(raycaster, this.bookDiscMesh);
+    const clipRegion = isOverDisc ? null : this.hitTestLeftInsideClip(raycaster);
+    const clipChanged = this.updateClipHoverHighlight(clipRegion);
+
+    return {
+      isOverDisc,
+      isOverClip: Boolean(clipRegion),
+      hoverChanged: prevDiscHover !== isOverDisc || clipChanged,
+    };
+  }
+
+  /**
+   * 处理点击测试交互分发（光盘 -> 播放影片，左页精选片段 -> 跳转片段流，其余封面区不关闭，外部空白 -> 合上封面）
+   * @param raycaster Three.js 射线对象
+   */
+  public handleClick(raycaster: THREE.Raycaster): BookClickResult {
+    if (this.transitionState !== 'opened') return { type: 'outside' };
 
     if (this.bookDiscMesh && this.bookDiscMesh.visible) {
       const discHits = raycaster.intersectObject(this.bookDiscMesh, false);
-      if (discHits.length > 0) return 'disc';
+      if (discHits.length > 0) return { type: 'disc' };
+    }
+
+    const clipRegion = this.hitTestLeftInsideClip(raycaster);
+    if (clipRegion) {
+      return { type: 'clip', clip: clipRegion.clip };
     }
 
     if (this.bookAssembly) {
       const coverHits = raycaster.intersectObject(this.bookAssembly, true);
-      if (coverHits.length > 0) return 'cover';
+      if (coverHits.length > 0) return { type: 'cover' };
     }
 
-    return 'outside';
+    return { type: 'outside' };
   }
 
   /**
@@ -2005,6 +2274,8 @@ export class BookTransitionManager {
     this.bookOpenOnComplete = undefined;
     this.activeMovie = null;
     this.activeFrontImage = undefined;
+    this.activeClipHitRegions = [];
+    this.hoveredClipId = null;
 
     this.restoreReflection(scene);
 
@@ -2019,7 +2290,11 @@ export class BookTransitionManager {
       scene.remove(this.bookAssembly);
       this.bookAssembly = null;
       this.bookFrontCoverPivot = null;
+      this.bookFrontCoverMesh = null;
+      this.clipHoverMesh = null;
+      this.clipHoverMat = null;
       this.bookCoverGroup = null;
+      this.bookEdgeMat = null;
       this.bookLeftInsideMat = null;
       this.bookRightInsideMat = null;
       this.bookDiscMesh = null;
@@ -2060,9 +2335,13 @@ export class BookTransitionManager {
     this.sharedDiscGeo = null;
     this.sharedShadowGeo?.dispose();
     this.sharedShadowGeo = null;
+    this.sharedClipHoverGeo?.dispose();
+    this.sharedClipHoverGeo = null;
     this.sharedDiscSheenTex?.dispose();
     this.sharedDiscSheenTex = null;
     this.sharedDiscShadowTex?.dispose();
     this.sharedDiscShadowTex = null;
+    this.sharedClipHoverTex?.dispose();
+    this.sharedClipHoverTex = null;
   }
 }

@@ -21,6 +21,12 @@ interface ClipsFeedState {
   reshuffleRequestId: number;
   /** 最近一次已被页面消费处理的重洗请求序号 */
   handledReshuffleId: number;
+  /** 外部请求定向播放的目标片段 ID（如从封面流内页精选片段跳转） */
+  pendingClipId: string | null;
+  /** 外部定向播放片段请求序号 */
+  pendingClipRequestId: number;
+  /** 最近一次已被页面消费处理的定向播放请求序号 */
+  handledClipRequestId: number;
 
   setCurrentShuffleItem: (item: ShuffleItem | null) => void;
   setCurrentVideoFile: (file: File | null) => void;
@@ -34,6 +40,8 @@ interface ClipsFeedState {
   setFeedMode: (mode: ClipsFeedMode | null) => void;
   requestReshuffle: () => void;
   markReshuffleHandled: (id: number) => void;
+  requestPlayClip: (clipId: string) => void;
+  markPlayClipHandled: (id: number) => void;
   resetFilters: () => void;
   resetFeed: () => void;
 }
@@ -52,6 +60,9 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
   feedMode: null,
   reshuffleRequestId: 0,
   handledReshuffleId: 0,
+  pendingClipId: null,
+  pendingClipRequestId: 0,
+  handledClipRequestId: 0,
 
   setCurrentShuffleItem: (currentShuffleItem) => set({ currentShuffleItem }),
   setCurrentVideoFile: (currentVideoFile) => set({ currentVideoFile }),
@@ -75,6 +86,32 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
    */
   markReshuffleHandled: (id) =>
     set((state) => (id > state.handledReshuffleId ? { handledReshuffleId: id } : state)),
+  /**
+   * 发起定向播放指定片段请求（重置筛选条件以确保目标片段可见，后续下滑随机浏览其余片段）
+   * @param clipId 目标片段 ID
+   */
+  requestPlayClip: (clipId) =>
+    set((state) => ({
+      selectedTag: null,
+      selectedCategory: null,
+      selectedActor: null,
+      fileError: null,
+      pendingClipId: clipId,
+      pendingClipRequestId: state.pendingClipRequestId + 1,
+    })),
+  /**
+   * 标记指定序号的定向播放片段请求已消费处理
+   * @param id 已处理的请求序号
+   */
+  markPlayClipHandled: (id) =>
+    set((state) =>
+      id >= state.handledClipRequestId
+        ? {
+            handledClipRequestId: id,
+            pendingClipId: id >= state.pendingClipRequestId ? null : state.pendingClipId,
+          }
+        : state
+    ),
   resetFilters: () =>
     set({
       selectedTag: null,

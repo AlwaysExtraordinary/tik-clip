@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useMatch } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -13,8 +13,7 @@ import { isTauri } from '@/services/fileSystem';
 
 export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const isClipsPage = Boolean(useMatch('/clips'));
   const { setIsSettingsOpen, sidebarTabOrder, hiddenSidebarTabs } = useSettingsStore();
   const { isOpen, isMobile, closeSidebar } = useSidebarStore();
   const requestReshuffle = useClipsFeedStore((s) => s.requestReshuffle);
@@ -42,9 +41,6 @@ export const Sidebar: React.FC = () => {
     e.stopPropagation();
     requestReshuffle();
     setRefreshSpinCount((count) => count + 1);
-    if (location.pathname !== '/clips') {
-      navigate('/clips');
-    }
     if (isMobile) {
       closeSidebar();
     }
@@ -93,7 +89,7 @@ export const Sidebar: React.FC = () => {
           {visibleTabs.map((tabId) => {
             const tab = SIDEBAR_TAB_MAP[tabId];
             const clipsRefreshAction =
-              tab.id === '/clips' ? (
+              tab.id === '/clips' && isClipsPage ? (
                 <button
                   type="button"
                   onClick={handleRefreshClips}
