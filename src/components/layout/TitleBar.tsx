@@ -4,6 +4,7 @@ import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { isTauri } from '@/services/fileSystem/index';
 import { useSidebarStore } from '@/stores/sidebarStore';
+import { getDownloadPercent, useUpdaterStore } from '@/stores/updaterStore';
 import { useDesktopFullscreen } from '@/hooks/useFullscreen';
 import { cn } from '@/utils/cn';
 import { throttle } from '@/utils/common';
@@ -15,6 +16,11 @@ import { throttle } from '@/utils/common';
 export const TitleBar: React.FC = () => {
   const { t } = useTranslation();
   const { isOpen, toggleSidebar } = useSidebarStore();
+  const updateStatus = useUpdaterStore((state) => state.status);
+  const availableVersion = useUpdaterStore((state) => state.availableVersion);
+  const downloadedBytes = useUpdaterStore((state) => state.downloadedBytes);
+  const totalBytes = useUpdaterStore((state) => state.totalBytes);
+  const openUpdateModal = useUpdaterStore((state) => state.openUpdateModal);
   const isDesktopFullscreen = useDesktopFullscreen();
   const [isMac, setIsMac] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -128,6 +134,57 @@ export const TitleBar: React.FC = () => {
   };
 
   const sidebarToggleLabel = isOpen ? t('nav.collapseSidebar') : t('nav.expandSidebar');
+  const showUpdateButton =
+    updateStatus === 'available' ||
+    updateStatus === 'downloading' ||
+    updateStatus === 'installing' ||
+    updateStatus === 'ready';
+  const downloadPercent = getDownloadPercent(downloadedBytes, totalBytes);
+
+  // 点击右上角更新按钮打开更新详情弹窗
+  const handleUpdateClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    openUpdateModal();
+  };
+
+  // 根据当前更新状态生成标题栏按钮图标与文本
+  const renderUpdateButtonContent = () => {
+    if (updateStatus === 'downloading') {
+      return (
+        <>
+          <Icon icon="lucide:loader-2" className="size-3 animate-spin" aria-hidden="true" />
+          <span>{totalBytes ? `${downloadPercent}%` : t('updater.downloadingShort')}</span>
+        </>
+      );
+    }
+    if (updateStatus === 'installing') {
+      return (
+        <>
+          <Icon icon="lucide:loader-2" className="size-3 animate-spin" aria-hidden="true" />
+          <span>{t('updater.installingShort')}</span>
+        </>
+      );
+    }
+    if (updateStatus === 'ready') {
+      return (
+        <>
+          <Icon icon="lucide:rotate-cw" className="size-3" aria-hidden="true" />
+          <span>{t('updater.restartShort')}</span>
+        </>
+      );
+    }
+    return (
+      <>
+        <Icon icon="lucide:circle-arrow-up" className="size-3" aria-hidden="true" />
+        <span>{t('updater.titleBarUpdate')}</span>
+      </>
+    );
+  };
+
+  const updateButtonTooltip =
+    updateStatus === 'ready'
+      ? t('updater.readyToRestart')
+      : t('updater.titleBarTooltip', { version: availableVersion ?? '' });
 
   return (
     <header
@@ -150,12 +207,29 @@ export const TitleBar: React.FC = () => {
         {/* macOS 预留左侧红绿灯区域 */}
         {isMac ? <div className="w-20 h-full shrink-0 absolute left-0" /> : null}
 
-        {/* 右侧控制按钮组（侧边栏开关 + Windows 窗口控制按钮） */}
+        {/* 右侧控制按钮组（更新提示 + 侧边栏开关 + Windows 窗口控制按钮） */}
         <div
           onMouseDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
           className="flex items-center h-full shrink-0 z-10 absolute right-0"
         >
+          {showUpdateButton && (
+            <button
+              type="button"
+              onClick={handleUpdateClick}
+              aria-label={updateButtonTooltip}
+              title={updateButtonTooltip}
+              className={cn(
+                'h-5.5 px-2 mr-1 rounded-full inline-flex items-center gap-1 text-[11px] font-medium leading-none transition-colors cursor-pointer tabular-nums',
+                updateStatus === 'ready'
+                  ? 'bg-accent text-accent-foreground hover:bg-accent-hover'
+                  : 'bg-accent/15 text-accent hover:bg-accent/25 active:bg-accent/30'
+              )}
+            >
+              {renderUpdateButtonContent()}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleToggleSidebar}

@@ -14,6 +14,7 @@ import { GeneralSettings } from './GeneralSettings';
 import { ClipsSettings } from './ClipsSettings';
 import { PlaybackSettings } from './PlaybackSettings';
 import { CoverflowSettings } from './CoverflowSettings';
+import { AboutSettings } from './AboutSettings';
 import { SettingCategory, SettingTabItem } from './types';
 
 const MOBILE_QUERY = '(max-width: 639px)';
@@ -57,6 +58,7 @@ export const SettingsModal: React.FC = () => {
     { id: 'clips', label: t('settings.tabClips'), icon: 'lucide:zap' },
     { id: 'playback', label: t('settings.tabPlayback'), icon: 'lucide:square-play' },
     { id: 'coverflow', label: t('settings.tabCoverflow'), icon: 'lucide:gallery-horizontal-end' },
+    { id: 'about', label: t('settings.tabAbout'), icon: 'lucide:info' },
   ];
 
   const activeTabMeta = settingTabs.find((tab) => tab.id === activeTab) ?? settingTabs[0];
@@ -73,6 +75,8 @@ export const SettingsModal: React.FC = () => {
         return <PlaybackSettings />;
       case 'coverflow':
         return <CoverflowSettings />;
+      case 'about':
+        return <AboutSettings />;
     }
   };
 

@@ -6,12 +6,14 @@ import { useRestoreDirectory } from '@/hooks/useRestoreDirectory';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useDirectoryWatcher } from '@/hooks/useDirectoryWatcher';
 import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
+import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
 
 export const App: React.FC = () => {
   useTheme();
   useRestoreDirectory();
   useDirectoryWatcher();
   useGlobalShortcuts();
+  useAutoUpdateCheck();
 
   const initLanguage = useSettingsStore((state) => state.initLanguage);
   const initStartupPage = useSettingsStore((state) => state.initStartupPage);
