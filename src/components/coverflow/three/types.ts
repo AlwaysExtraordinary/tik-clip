@@ -13,6 +13,7 @@ export interface CardMesh extends THREE.Mesh {
   targetRotationY: number;
   targetRotationX: number;
   targetScale: number;
+  lastCircularRel?: number;
   reflectionMesh?: THREE.Mesh;
   reflectionMaterials?: THREE.MeshBasicMaterial[];
   userData: {

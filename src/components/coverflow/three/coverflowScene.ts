@@ -73,6 +73,8 @@ export class CoverflowScene {
   private lastLayoutState: ViewState = VIEW_STATES.LIST;
   private wasLoopScrollActive = false;
   private lastLoopWorldWidth = 0;
+  private lastLoopPeriod = 0;
+  private lastLoopReference = 0;
 
   // 边界弹性回弹状态 (物理弹簧阻尼模型)
   private boundaryBounceOffset = 0;
@@ -246,8 +248,8 @@ export class CoverflowScene {
     this.lastFrameTime = null;
 
     const count = this.cardManager.getMovies().length;
-    if (count > 0 && this.state === VIEW_STATES.LIST) {
-      if (!enabled) {
+    if (count > 0 && (this.state === VIEW_STATES.LIST || this.state === VIEW_STATES.EXPANDED)) {
+      if (!enabled && this.state === VIEW_STATES.LIST) {
         // 关闭循环滚动时，将可能越界或处于虚拟间距的滚动位置归位到合法卡片范围内
         const clampedScroll =
           this.scrollIndex >= 0 && this.scrollIndex <= count - 1
@@ -276,15 +278,24 @@ export class CoverflowScene {
   }
 
   /**
+   * 计算相机视锥体在指定 Z 平面上的可视半宽
+   * @param z 目标平面 Z 坐标
+   */
+  private getVisibleHalfWidthAtZ(z: number): number {
+    const camZ = Math.max(this.cameraTargetZ || this.camera.position.z, 1.0);
+    const dist = Math.max(camZ - z, 1.0);
+    const fovRad = (this.camera.fov * Math.PI) / 180;
+    return dist * Math.tan(fovRad / 2) * this.camera.aspect;
+  }
+
+  /**
    * 计算循环滚动周期（以卡片索引为单位）
    * 当封面数量较少不足以铺满视口时自动扩展至视口外，避免卡片在画面内闪现回绕
    * @param count 当前封面总数
    * @param spacing 当前列表卡片间距
    */
   private getLoopPeriod(count: number, spacing: number): number {
-    const camZ = Math.max(this.cameraTargetZ || this.camera.position.z, 1.0);
-    const fovRad = (this.camera.fov * Math.PI) / 180;
-    const visibleWidth = 2 * camZ * Math.tan(fovRad / 2) * this.camera.aspect;
+    const visibleWidth = this.getVisibleHalfWidthAtZ(0) * 2;
     const minWorldSpan = visibleWidth + CARD_CONFIG.width * 2;
     return Math.max(count, minWorldSpan / Math.max(spacing, 0.1));
   }
@@ -1214,6 +1225,7 @@ export class CoverflowScene {
       }
     }
     this.state = newState;
+    this.scrollVelocity = 0;
     this.autoScrollSpeedFactor = 0;
     this.lastTrackpadScrollTime = 0;
     this.resetWheelGestureState();
@@ -1245,7 +1257,6 @@ export class CoverflowScene {
       }
       this.savedListScrollIndex = null;
       this.initialDetailIndex = null;
-      this.scrollVelocity = 0;
     }
 
     this.updateCameraTargetZ();
@@ -1260,7 +1271,11 @@ export class CoverflowScene {
       return;
     this.lastTrackpadScrollTime = 0;
     const count = this.cardManager.getMovies().length;
-    if (this.loopScroll && this.state === VIEW_STATES.LIST && count > 1) {
+    if (
+      this.loopScroll &&
+      (this.state === VIEW_STATES.LIST || this.state === VIEW_STATES.EXPANDED) &&
+      count > 1
+    ) {
       this.resetCardRotations();
       this.selectedIndex = (this.selectedIndex + 1) % count;
       this.targetScrollIndex = this.selectedIndex;
@@ -1287,7 +1302,11 @@ export class CoverflowScene {
       return;
     this.lastTrackpadScrollTime = 0;
     const count = this.cardManager.getMovies().length;
-    if (this.loopScroll && this.state === VIEW_STATES.LIST && count > 1) {
+    if (
+      this.loopScroll &&
+      (this.state === VIEW_STATES.LIST || this.state === VIEW_STATES.EXPANDED) &&
+      count > 1
+    ) {
       this.resetCardRotations();
       this.selectedIndex = (this.selectedIndex - 1 + count) % count;
       this.targetScrollIndex = this.selectedIndex;
@@ -1354,15 +1373,29 @@ export class CoverflowScene {
     const currentSpacing = this.getCurrentListSpacing();
     const loopPeriod = isLoopActive ? this.getLoopPeriod(count, currentSpacing) : count;
     const loopWorldWidth = loopPeriod * currentSpacing;
-    const canSeamlessWrap =
+    const isCircularState = this.state === VIEW_STATES.LIST || this.state === VIEW_STATES.EXPANDED;
+    const currentLoopReference =
+      this.state === VIEW_STATES.LIST ? this.scrollIndex : this.selectedIndex;
+    const canSeamlessListWrap =
       !immediate &&
       this.state === VIEW_STATES.LIST &&
       isLoopActive &&
       this.lastLayoutState === VIEW_STATES.LIST &&
       this.wasLoopScrollActive;
     const isLoopSpanStable = Math.abs(loopWorldWidth - this.lastLoopWorldWidth) <= 0.01;
+    const canSeamlessRingTransition =
+      !immediate &&
+      isCircularState &&
+      isLoopActive &&
+      this.wasLoopScrollActive &&
+      this.lastLoopPeriod > 0;
+    const deltaRef = canSeamlessRingTransition
+      ? this.getCircularDelta(currentLoopReference, this.lastLoopReference, loopPeriod)
+      : 0;
 
     meshes.forEach((mesh, i) => {
+      const wasVisible = mesh.visible;
+      let currentCircularRel: number | undefined;
       const dx =
         this.state === VIEW_STATES.LIST && isLoopActive
           ? this.getCircularDelta(i, this.scrollIndex, loopPeriod)
@@ -1377,6 +1410,7 @@ export class CoverflowScene {
 
       if (this.state === VIEW_STATES.LIST) {
         mesh.visible = true;
+        currentCircularRel = isLoopActive ? dx : undefined;
 
         targetX = dx * currentSpacing;
         targetY = 0;
@@ -1391,9 +1425,21 @@ export class CoverflowScene {
         }
       } else if (this.state === VIEW_STATES.EXPANDED) {
         mesh.visible = true;
-        const expandedRel = isLoopActive
-          ? this.getCircularDelta(i, this.selectedIndex, count)
+        let expandedRel = isLoopActive
+          ? this.getCircularDelta(i, this.selectedIndex, loopPeriod)
           : i - this.selectedIndex;
+
+        if (
+          isLoopActive &&
+          i !== this.selectedIndex &&
+          canSeamlessRingTransition &&
+          mesh.lastCircularRel !== undefined &&
+          Math.abs(expandedRel - loopPeriod / 2) < 1e-4 &&
+          mesh.lastCircularRel - deltaRef < 0
+        ) {
+          expandedRel = -loopPeriod / 2;
+        }
+        currentCircularRel = isLoopActive ? expandedRel : undefined;
 
         if (i === this.selectedIndex) {
           targetX = 0;
@@ -1499,7 +1545,7 @@ export class CoverflowScene {
             targetScale = detailTargetScale * 0.75;
           } else {
             const detailRel = isLoopActive
-              ? this.getCircularDelta(i, this.selectedIndex, count)
+              ? this.getCircularDelta(i, this.selectedIndex, loopPeriod)
               : i - this.selectedIndex;
             mesh.visible = false;
             targetX = detailRel * 8.0;
@@ -1519,13 +1565,45 @@ export class CoverflowScene {
       }
 
       const prevTargetX = mesh.targetPosition.x;
-      if (canSeamlessWrap && Math.abs(targetX - prevTargetX) > loopWorldWidth * 0.5) {
+      if (canSeamlessListWrap && Math.abs(targetX - prevTargetX) > loopWorldWidth * 0.5) {
         // 卡片在视口外完成环形回绕时直接平移当前坐标，杜绝跨屏飞越闪影
         if (isLoopSpanStable) {
           mesh.position.x += targetX > prevTargetX ? loopWorldWidth : -loopWorldWidth;
         } else {
           mesh.position.x = targetX;
         }
+      } else if (canSeamlessRingTransition && currentCircularRel !== undefined) {
+        const isEligibleCard = this.state === VIEW_STATES.LIST || i !== this.selectedIndex;
+        const expectedRel =
+          mesh.lastCircularRel !== undefined ? mesh.lastCircularRel - deltaRef : undefined;
+        const relWrapDiff = expectedRel !== undefined ? currentCircularRel - expectedRel : 0;
+        const wrapThreshold = Math.min(loopPeriod, this.lastLoopPeriod) * 0.5;
+        const hasWrapped =
+          isEligibleCard && expectedRel !== undefined && Math.abs(relWrapDiff) > wrapThreshold;
+        const isHiddenDetailCrossSide =
+          this.lastLayoutState === VIEW_STATES.DETAIL &&
+          this.state === VIEW_STATES.LIST &&
+          !wasVisible &&
+          mesh.position.x * targetX < 0 &&
+          Math.abs(mesh.position.x) > this.getVisibleHalfWidthAtZ(0);
+
+        if (hasWrapped || isHiddenDetailCrossSide) {
+          // 跨状态或环形对极回绕的卡片直接从对应侧视口外切入，避免后台跨屏飞越残影
+          const offscreenEdgeX = this.getVisibleHalfWidthAtZ(targetZ) + CARD_CONFIG.width;
+          const enterFromRight = hasWrapped ? relWrapDiff > 0 : targetX > 0;
+          mesh.position.x = enterFromRight
+            ? Math.max(targetX, offscreenEdgeX)
+            : Math.min(targetX, -offscreenEdgeX);
+          mesh.position.y = targetY;
+          mesh.position.z = targetZ;
+          mesh.rotation.y = targetRotY;
+          mesh.rotation.x = targetRotX;
+          mesh.scale.set(targetScale, targetScale, targetScale);
+        }
+      }
+
+      if (isCircularState) {
+        mesh.lastCircularRel = isLoopActive ? currentCircularRel : undefined;
       }
 
       mesh.targetPosition.set(targetX, targetY, targetZ);
@@ -1544,8 +1622,12 @@ export class CoverflowScene {
     });
 
     this.lastLayoutState = this.state;
-    this.wasLoopScrollActive = isLoopActive;
-    this.lastLoopWorldWidth = loopWorldWidth;
+    if (isCircularState) {
+      this.wasLoopScrollActive = isLoopActive;
+      this.lastLoopWorldWidth = loopWorldWidth;
+      this.lastLoopPeriod = isLoopActive ? loopPeriod : 0;
+      this.lastLoopReference = currentLoopReference;
+    }
     this.transitionDirection = null;
   }
 
