@@ -165,9 +165,18 @@ export const BOOK_ANIM_CONFIG = {
 
   // 宽屏模式参数 (Wide Mode, >= @3xl: 768px, 左右布局)
   wide: {
-    duration: 2200, // 翻开与光盘飞行动画总时长 (毫秒)
+    duration: 2050, // 翻开与光盘飞行动画总时长 (毫秒)
+    openDuration: 740, // 单独展开停留时的封面翻开时长 (毫秒，轻盈舒展)
+    closeDuration: 540, // 展开态收起合拢时长 (毫秒，干脆利落)
     coverOpenMaxAngle: -Math.PI, // 封面翻转展开弧度 -180° (-π)，双页完全对折展平
-    coverOpenRatio: 0.4, // 阶段 1 封面展开就位时间占比 (0.0 ~ 1.0)
+    coverOpenRatio: 0.36, // 直接播放时阶段 1 封面展开占比 (0.0 ~ 1.0)
+    playOverlapRatio: 0.86, // 直接播放时封面翻开至该比例即顺势触发光盘起飞，消除中间停顿
+    openPoseTiltY: 0.11, // 翻页中段书身迎合惯性的 Y 轴微偏航角 (弧度，约 6.3°)
+    openPoseTiltX: -0.035, // 翻页中段书身微仰呼吸倾角 (弧度，约 -2°)
+    openLiftZ: 0.14, // 翻页中段书身轻微前浮呼吸位移 (世界单位)
+    openMaxViewportRatio: 0.82, // 展开双页在视口宽高中的最大占比（自动防裁切留白）
+    insideClosedBrightness: 0.64, // 封面闭合夹角下内页的环境光遮蔽暗度系数 (0 ~ 1)
+    discSheenSweepAngle: -0.62, // 翻页露出光盘时激光高光扫过的起始偏角 (弧度)
     discDetachRightOffset: 0.38, // 阶段 2 光盘向右脱离托盘的位移距离 (世界单位)
     discDetachLiftZ: 0.18, // 阶段 2 光盘脱离托盘拔起高度 (世界单位)
     discFlyoutScale: 1.55, // 光盘飞至视野中心时的放大倍率
@@ -179,18 +188,24 @@ export const BOOK_ANIM_CONFIG = {
 
   // 窄屏模式参数 (Narrow Mode, < @3xl: 768px, 上下布局)
   narrow: {
-    duration: 2000, // 窄屏飞碟滑出与飞行动画总时长 (毫秒)
-    slideOutRatio: 0.4, // 阶段 A 沿 Y 轴向下滑出脱离封面时间占比 (0.0 ~ 1.0)
-    exitMargin: 0.5, // 光碟滑离封面下沿时的额外安全间隙 (世界单位)
+    duration: 1850, // 窄屏飞碟滑出与飞行动画总时长 (毫秒)
+    openDuration: 660, // 单独展开停留时的光盘滑出时长 (毫秒)
+    closeDuration: 480, // 展开态收起回匣时长 (毫秒)
+    slideOutRatio: 0.36, // 直接播放时阶段 A 沿 Y 轴向下滑出脱离封面占比 (0.0 ~ 1.0)
+    exitMargin: 0.48, // 光碟滑离封面下沿时的额外安全间隙 (世界单位)
+    slideSpinAngle: -0.52, // 光盘抽出时的自然微自旋弧度 (约 -30°，模拟手指顺势抽出)
+    slideOvershoot: 0.048, // 展开停留时末端柔和惯性微过冲系数
+    openedDiscLiftZ: 0.045, // 光盘完全滑出封面后轻微前浮至前景的 Z 轴高度
+    openPoseTiltX: 0.045, // 光盘抽出时封面的轻微前倾呼应角 (弧度)
     xAlignRatio: 0.2, // 阶段 A 下滑过程中 X 轴向视野中心微对齐权重系数
     discFlyoutScale: 2.0, // 光盘飞至视野中心时的放大倍率
     discFlyoutZOffset: 2.0, // 光盘飞向相机的 Z 轴推进位移 (世界单位)
     discSpinAngle: Math.PI * 2, // 旋转总弧度 (360 度一整圈)
     flightTiltX: 0.08, // 飞行中段 X 轴立体微俯仰倾角系数
     flightTiltY: 0.04, // 飞行中段 Y 轴立体微偏航倾角系数
-    edgeInertiaOffset: 0.09, // 光盘触碰/脱离封面边缘时封面的微小惯性位移幅度 (世界单位)
-    openInertiaDuration: 400, // 展开时光盘向下滑到边缘时封面惯性位移与恢复时长 (毫秒)
-    closeInertiaDuration: 320, // 收合时光盘向上滑接触边缘时封面惯性位移与恢复时长 (毫秒)
+    edgeInertiaOffset: 0.085, // 光盘触碰/脱离封面边缘时封面的微小惯性位移幅度 (世界单位)
+    openInertiaDuration: 380, // 展开时光盘向下滑到边缘时封面惯性位移与恢复时长 (毫秒)
+    closeInertiaDuration: 300, // 收合时光盘向上滑接触边缘时封面惯性位移与恢复时长 (毫秒)
   },
 
   // 内页 Canvas 贴图尺寸与装饰边框参数 (双端通用)

@@ -26,15 +26,48 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * 具有回弹过冲特性的缓动函数 (Ease-Out-Back)
- * 产生平滑到达并在末端带有轻微惯性回弹的物理质感
+ * 具有平滑起止特性的柔和过冲缓动函数 (Smooth Overshoot)
+ * 初速度与终速度严格为 0，避免生硬弹射，在末端呈现自然的物理惯性微过冲与阻尼回稳
  * @param t 当前归一化进度 [0, 1]
- * @param s 回弹过冲强度系数 (默认 1.35)
+ * @param overshoot 末端过冲幅度 (默认 0.055，即约 5.5% 的柔和微回弹)
  */
-export function easeOutBack(t: number, s = 1.35): number {
-  const c1 = s;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+export function easeSmoothOvershoot(t: number, overshoot = 0.055): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  // 主位移：快速响应、柔和起步、绵长收尾
+  const base = easeNaturalOpen(t);
+  // 叠加一个起止一阶导数均为 0、峰值位于 t≈0.76 的平滑过冲脉冲
+  const pulse = Math.pow(t, 2.2) * Math.pow(1 - t, 1.4) * 14.5;
+  return base + overshoot * pulse;
+}
+
+/**
+ * 自然物理展开缓动函数（轻柔起步 + 流畅展开 + 绵长阻尼落定）
+ * 兼顾点击瞬间的跟手响应与末端平滑无顿挫着陆（起止速度均为 0）
+ * @param t 当前归一化进度 [0, 1]
+ */
+export function easeNaturalOpen(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  // 轻微加速起步后转入类五次方缓出（类似 iOS 弹簧的视觉节奏，无震荡）
+  const s = t * t * (3 - 2 * t);
+  const out = 1 - Math.pow(1 - t, 4);
+  // 前 22% 融合 smoothstep 保证零初速丝滑起步，后段平滑过渡至四次方缓出长尾着陆
+  const blend = clamp(t / 0.22, 0, 1);
+  const smoothBlend = blend * blend * (3 - 2 * blend);
+  return s * (1 - smoothBlend) + out * smoothBlend;
+}
+
+/**
+ * 干脆利落的收合缓动函数（轻微蓄力加速 + 柔和阻尼合拢）
+ * @param t 当前归一化进度 [0, 1]
+ */
+export function easeNaturalClose(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t < 0.42
+    ? 0.5 * Math.pow(t / 0.42, 2.2)
+    : 1 - 0.5 * Math.pow((1 - t) / 0.58, 2.8);
 }
 
 /**
