@@ -27,7 +27,6 @@ export const AboutSettings: React.FC = () => {
     status,
     availableVersion,
     releaseNotes,
-    releaseUrl,
     downloadedBytes,
     totalBytes,
     errorMessage,
@@ -76,18 +75,10 @@ export const AboutSettings: React.FC = () => {
     }
 
     if (status === 'available') {
-      if (inTauri) {
-        return (
-          <Button size="sm" variant="primary" onPress={downloadAndInstallUpdate}>
-            <Icon icon="lucide:download" className="size-3.5" aria-hidden="true" />
-            <span>{t('updater.updateNow')}</span>
-          </Button>
-        );
-      }
       return (
-        <Button size="sm" variant="primary" onPress={() => openExternalLink(releaseUrl)}>
-          <Icon icon="lucide:external-link" className="size-3.5" aria-hidden="true" />
-          <span>{t('updater.downloadFromGithub')}</span>
+        <Button size="sm" variant="primary" onPress={downloadAndInstallUpdate}>
+          <Icon icon="lucide:download" className="size-3.5" aria-hidden="true" />
+          <span>{t('updater.updateNow')}</span>
         </Button>
       );
     }
@@ -156,85 +147,92 @@ export const AboutSettings: React.FC = () => {
         variant="secondary"
         className="rounded-2xl border border-border/70 divide-y divide-border/50"
       >
-        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-sm font-medium text-foreground">
-              {t('updater.softwareUpdate')}
-            </span>
-            <span
-              role="status"
-              aria-live="polite"
-              className={`text-xs tabular-nums ${
-                status === 'error'
-                  ? 'text-danger'
-                  : status === 'available' || status === 'ready'
-                    ? 'text-accent font-medium'
-                    : 'text-foreground-muted'
-              }`}
-            >
-              {getStatusText()}
-            </span>
-          </div>
-
-          <div className="shrink-0">{renderActionButton()}</div>
-        </div>
-
-        {/* 下载与安装进度条 */}
-        {(status === 'downloading' || status === 'installing') && (
-          <div className="px-4 py-3 space-y-2">
-            <ProgressBar
-              aria-label={t('updater.downloading')}
-              value={downloadPercent}
-              isIndeterminate={status === 'installing' || totalBytes === null}
-              color="accent"
-              size="sm"
-            >
-              <ProgressBar.Track>
-                <ProgressBar.Fill />
-              </ProgressBar.Track>
-            </ProgressBar>
-
-            <div className="flex items-center justify-between text-xs text-foreground-muted tabular-nums">
-              <span>
-                {status === 'installing' ? t('updater.installing') : t('updater.downloading')}
-              </span>
-              {status === 'downloading' && (
-                <span>
-                  {totalBytes
-                    ? `${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`
-                    : formatBytes(downloadedBytes)}
+        {/* 仅桌面端展示检查更新相关功能 */}
+        {inTauri && (
+          <>
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-3.5">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="text-sm font-medium text-foreground">
+                  {t('updater.softwareUpdate')}
                 </span>
-              )}
-            </div>
-          </div>
-        )}
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={`text-xs tabular-nums ${
+                    status === 'error'
+                      ? 'text-danger'
+                      : status === 'available' || status === 'ready'
+                        ? 'text-accent font-medium'
+                        : 'text-foreground-muted'
+                  }`}
+                >
+                  {getStatusText()}
+                </span>
+              </div>
 
-        {/* 新版本更新日志预览 */}
-        {status === 'available' && releaseNotes && (
-          <div className="px-4 py-3 space-y-1.5">
-            <span className="text-xs font-medium text-foreground">{t('updater.releaseNotes')}</span>
-            <div className="scrollbar max-h-36 overflow-y-auto overscroll-contain rounded-xl bg-background/50 border border-border/50 p-3 text-xs leading-relaxed text-foreground-muted whitespace-pre-wrap">
-              {releaseNotes}
+              <div className="shrink-0">{renderActionButton()}</div>
             </div>
-          </div>
-        )}
 
-        {/* 失败详情与手动下载兜底 */}
-        {status === 'error' && (
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <p className="text-xs text-danger/90 break-all line-clamp-2">
-              {errorMessage || t('updater.checkFailed')}
-            </p>
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => openExternalLink(GITHUB_RELEASES_URL)}
-              className="shrink-0"
-            >
-              <Icon icon="lucide:external-link" className="size-3.5" aria-hidden="true" />
-              <span>{t('updater.downloadFromGithub')}</span>
-            </Button>
-          </div>
+            {/* 下载与安装进度条 */}
+            {(status === 'downloading' || status === 'installing') && (
+              <div className="px-4 py-3 space-y-2">
+                <ProgressBar
+                  aria-label={t('updater.downloading')}
+                  value={downloadPercent}
+                  isIndeterminate={status === 'installing' || totalBytes === null}
+                  color="accent"
+                  size="sm"
+                >
+                  <ProgressBar.Track>
+                    <ProgressBar.Fill />
+                  </ProgressBar.Track>
+                </ProgressBar>
+
+                <div className="flex items-center justify-between text-xs text-foreground-muted tabular-nums">
+                  <span>
+                    {status === 'installing' ? t('updater.installing') : t('updater.downloading')}
+                  </span>
+                  {status === 'downloading' && (
+                    <span>
+                      {totalBytes
+                        ? `${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`
+                        : formatBytes(downloadedBytes)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 新版本更新日志预览 */}
+            {status === 'available' && releaseNotes && (
+              <div className="px-4 py-3 space-y-1.5">
+                <span className="text-xs font-medium text-foreground">
+                  {t('updater.releaseNotes')}
+                </span>
+                <div className="scrollbar max-h-36 overflow-y-auto overscroll-contain rounded-xl bg-background/50 border border-border/50 p-3 text-xs leading-relaxed text-foreground-muted whitespace-pre-wrap">
+                  {releaseNotes}
+                </div>
+              </div>
+            )}
+
+            {/* 失败详情与手动下载兜底 */}
+            {status === 'error' && (
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <p className="text-xs text-danger/90 break-all line-clamp-2">
+                  {errorMessage || t('updater.checkFailed')}
+                </p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => openExternalLink(GITHUB_RELEASES_URL)}
+                  className="shrink-0"
+                >
+                  <Icon icon="lucide:external-link" className="size-3.5" aria-hidden="true" />
+                  <span>{t('updater.downloadFromGithub')}</span>
+                </Button>
+              </div>
+            )}
+          </>
         )}
 
         {/* GitHub 仓库入口 */}

@@ -86,7 +86,11 @@
     "sortByName": "Default",
     "sortByClipCount": "Sort by Clip Count",
     "noFilteredVideos": "No videos match the selected filters",
-    "searchPlaceholder": "Search"
+    "searchPlaceholder": "Search",
+    "flipToInfo": "Flip to view info",
+    "flipToCover": "Flip to view cover",
+    "noMetadata": "No additional details yet",
+    "duration": "Duration"
   },
   "videoDetail": {
     "videoNotFound": "Video not found",
@@ -222,6 +226,7 @@
   },
   "common": {
     "back": "Back",
+    "close": "Close",
     "cancel": "Cancel",
     "confirm": "Confirm",
     "delete": "Delete",

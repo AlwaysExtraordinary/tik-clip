@@ -17,6 +17,7 @@ import { cn } from '@/utils/cn';
 
 export const MainLayout: React.FC = () => {
   const { t } = useTranslation();
+  const isDesktop = isTauri();
   const { isOpen, isMobile, openSidebar, closeSidebar, setIsMobile } = useSidebarStore();
   const sidebarTabOrder = useSettingsStore((state) => state.sidebarTabOrder);
   const hiddenSidebarTabs = useSettingsStore((state) => state.hiddenSidebarTabs);
@@ -73,7 +74,7 @@ export const MainLayout: React.FC = () => {
         <Sidebar />
 
         {/* 非桌面端（无 TitleBar）且侧边栏收起时，在左下角保留展开按钮兜底 */}
-        {!isTauri() && (
+        {!isDesktop && (
           <button
             type="button"
             inert={isOpen}
@@ -119,7 +120,7 @@ export const MainLayout: React.FC = () => {
       </div>
 
       <SettingsModal />
-      <UpdateModal />
+      {isDesktop && <UpdateModal />}
     </div>
   );
 };

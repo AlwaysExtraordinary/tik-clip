@@ -14,7 +14,7 @@ export const REFLECTION_CONFIG = {
 
 /** 详情模式边界弹性回弹参数 (物理弹簧阻尼模型) */
 export const BOUNCE_CONFIG = {
-  stiffness: 0.05, // 弹簧劲度系数 (数值越大拉回越快)
+  stiffness: 0.1, // 弹簧劲度系数 (数值越大拉回越快)
   damping: 0.85, // 阻尼衰减系数 (0.75 ~ 0.88)
   impulse: 0.13, // 单次触碰边界施加的物理冲量大小
   maxVelocity: 0.22, // 冲量最大速度上限 (防多次快速点击突兀)
