@@ -30,21 +30,21 @@
     "themeActiveBadge": "適用中",
     "themes": {
       "light": {
-        "slateMist": "スレートミスト",
-        "warmPaper": "ウォームペーパー",
-        "celadonMist": "セラドンミスト",
-        "sakuraFilm": "サクラフィルム",
-        "lavenderMist": "ラベンダーミスト",
-        "swissMono": "スイスモノ"
+        "slateMist": "アジュール",
+        "warmPaper": "キャラメル",
+        "celadonMist": "セラドン",
+        "sakuraFilm": "サクラ",
+        "lavenderMist": "ラベンダー",
+        "swissMono": "モノ"
       },
       "dark": {
-        "charcoal": "チャコール",
-        "midnightOcean": "ミッドナイトオーシャン",
-        "cinemaAmber": "シネマアンバー",
-        "neonCrimson": "ネオンクリムゾン",
-        "forestObsidian": "フォレストオブシディアン",
-        "nebulaViolet": "ネビュラバイオレット",
-        "pureOled": "ピュア OLED"
+        "charcoal": "コバルト",
+        "midnightOcean": "オーシャン",
+        "cinemaAmber": "アンバー",
+        "neonCrimson": "クリムゾン",
+        "forestObsidian": "フォレスト",
+        "nebulaViolet": "バイオレット",
+        "pureOled": "OLED"
       }
     },
     "done": "完了",

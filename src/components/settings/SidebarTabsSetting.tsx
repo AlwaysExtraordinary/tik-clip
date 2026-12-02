@@ -69,95 +69,100 @@ export const SidebarTabsSetting: React.FC = () => {
   });
 
   return (
-    <div className="space-y-2.5">
-      {/* 标题与重置操作 */}
-      <div className="flex items-center justify-between gap-3">
-        <label className="text-sm font-medium text-foreground">{t('settings.sidebarTabs')}</label>
-        {isModified && (
-          <button
-            type="button"
-            onClick={resetSidebarTabs}
-            className="text-xs flex items-center gap-1 py-1 px-2 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded-full cursor-pointer transition-colors shrink-0"
+    <div>
+      <Surface
+        variant="secondary"
+        className="rounded-2xl border border-border/70 divide-y divide-border/50"
+      >
+        {/* 标题与重置操作 */}
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <label className="text-sm font-medium text-foreground">{t('settings.sidebarTabs')}</label>
+          {isModified && (
+            <button
+              type="button"
+              onClick={resetSidebarTabs}
+              className="-my-0.5 text-xs flex items-center gap-1 py-1 px-2 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded-full cursor-pointer transition-colors shrink-0"
+            >
+              <Icon icon="lucide:rotate-ccw" className="size-3.5" aria-hidden="true" />
+              <span>{t('settings.resetDefault')}</span>
+            </button>
+          )}
+        </div>
+
+        {/* 可拖拽排序与显隐切换列表 */}
+        <div className="p-2">
+          <div
+            ref={containerRef}
+            role="list"
+            aria-label={t('settings.sidebarTabs')}
+            onClickCapture={handleContainerClickCapture}
+            onFocus={handleContainerFocus}
+            className="sidebar-tab-list relative flex flex-col gap-1.5"
           >
-            <Icon icon="lucide:rotate-ccw" className="size-3.5" aria-hidden="true" />
-            <span>{t('settings.resetDefault')}</span>
-          </button>
-        )}
-      </div>
+            {sidebarTabOrder.map((tabId) => {
+              const tab = SIDEBAR_TAB_MAP[tabId];
+              const label = t(tab.labelKey);
+              const isVisible = !hiddenSet.has(tabId);
+              const isLastVisible = isVisible && visibleCount <= 1;
 
-      {/* 可拖拽排序与显隐切换列表 */}
-      <Surface variant="secondary" className="rounded-2xl border border-border/70 p-1.5">
-        <div
-          ref={containerRef}
-          role="list"
-          aria-label={t('settings.sidebarTabs')}
-          onClickCapture={handleContainerClickCapture}
-          onFocus={handleContainerFocus}
-          className="sidebar-tab-list relative flex flex-col gap-1.5"
-        >
-          {sidebarTabOrder.map((tabId) => {
-            const tab = SIDEBAR_TAB_MAP[tabId];
-            const label = t(tab.labelKey);
-            const isVisible = !hiddenSet.has(tabId);
-            const isLastVisible = isVisible && visibleCount <= 1;
-
-            return (
-              <div
-                key={tab.id}
-                ref={registerItemRef(tab.id)}
-                role="listitem"
-                data-sort-id={tab.id}
-                className={cn(
-                  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 py-2 rounded-xl bg-background/70 border border-border/60 transition-colors',
-                  !isVisible && 'opacity-55'
-                )}
-              >
-                {/* 独立拖拽手柄 */}
-                <button
-                  ref={registerHandleRef(tab.id)}
-                  type="button"
-                  aria-label={t('settings.dragToReorderTab', { label })}
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  aria-describedby={reorderHintId}
-                  onPointerDown={(e) => handleItemPointerDown(tab.id, e)}
-                  onKeyDown={(e) => handleItemKeyDown(tab.id, e)}
-                  className="sidebar-tab-handle size-7 rounded-lg flex items-center justify-center text-foreground-muted transition-colors shrink-0"
+              return (
+                <div
+                  key={tab.id}
+                  ref={registerItemRef(tab.id)}
+                  role="listitem"
+                  data-sort-id={tab.id}
+                  className={cn(
+                    'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 py-2 rounded-xl bg-background/70 border border-border/60 transition-colors',
+                    !isVisible && 'opacity-55'
+                  )}
                 >
-                  <Icon icon="lucide:grip-vertical" className="size-4" aria-hidden="true" />
-                </button>
-
-                {/* 标签图标与名称 */}
-                <div className="flex items-center gap-2 min-w-0">
-                  <Icon
-                    icon={tab.icon}
-                    className="size-4 text-foreground-muted shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="text-sm font-medium text-foreground truncate">{label}</span>
-                </div>
-
-                {/* 显示 / 隐藏开关 */}
-                <span
-                  title={isLastVisible ? t('settings.sidebarTabsMinOneHint') : undefined}
-                  className="flex items-center shrink-0"
-                >
-                  <Switch
-                    isSelected={isVisible}
-                    isDisabled={isLastVisible}
-                    onChange={(checked) => setSidebarTabVisible(tab.id, checked)}
-                    aria-label={t('settings.toggleTabVisibility', { label })}
-                    size="sm"
+                  {/* 独立拖拽手柄 */}
+                  <button
+                    ref={registerHandleRef(tab.id)}
+                    type="button"
+                    aria-label={t('settings.dragToReorderTab', { label })}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    aria-describedby={reorderHintId}
+                    onPointerDown={(e) => handleItemPointerDown(tab.id, e)}
+                    onKeyDown={(e) => handleItemKeyDown(tab.id, e)}
+                    className="sidebar-tab-handle size-7 rounded-lg flex items-center justify-center text-foreground-muted transition-colors shrink-0"
                   >
-                    <Switch.Content>
-                      <Switch.Control>
-                        <Switch.Thumb />
-                      </Switch.Control>
-                    </Switch.Content>
-                  </Switch>
-                </span>
-              </div>
-            );
-          })}
+                    <Icon icon="lucide:grip-vertical" className="size-4" aria-hidden="true" />
+                  </button>
+
+                  {/* 标签图标与名称 */}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon
+                      icon={tab.icon}
+                      className="size-4 text-foreground-muted shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="text-sm font-medium text-foreground truncate">{label}</span>
+                  </div>
+
+                  {/* 显示 / 隐藏开关 */}
+                  <span
+                    title={isLastVisible ? t('settings.sidebarTabsMinOneHint') : undefined}
+                    className="flex items-center shrink-0"
+                  >
+                    <Switch
+                      isSelected={isVisible}
+                      isDisabled={isLastVisible}
+                      onChange={(checked) => setSidebarTabVisible(tab.id, checked)}
+                      aria-label={t('settings.toggleTabVisibility', { label })}
+                      size="sm"
+                    >
+                      <Switch.Content>
+                        <Switch.Control>
+                          <Switch.Thumb />
+                        </Switch.Control>
+                      </Switch.Content>
+                    </Switch>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </Surface>
 

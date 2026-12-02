@@ -30,21 +30,21 @@
     "themeActiveBadge": "当前生效",
     "themes": {
       "light": {
-        "slateMist": "冷灰石板",
-        "warmPaper": "暖纸焦糖",
-        "celadonMist": "青瓷森语",
-        "sakuraFilm": "樱雾绯红",
-        "lavenderMist": "烟紫鸢尾",
-        "swissMono": "极昼纯白"
+        "slateMist": "晴蓝",
+        "warmPaper": "焦糖",
+        "celadonMist": "青瓷",
+        "sakuraFilm": "绯樱",
+        "lavenderMist": "烟紫",
+        "swissMono": "素白"
       },
       "dark": {
-        "charcoal": "沉稳炭灰",
-        "midnightOcean": "午夜深海",
-        "cinemaAmber": "黑金影院",
-        "neonCrimson": "暗夜霓虹",
-        "forestObsidian": "幽林暗翠",
-        "nebulaViolet": "星云紫夜",
-        "pureOled": "纯粹曜黑"
+        "charcoal": "星蓝",
+        "midnightOcean": "深海",
+        "cinemaAmber": "琥珀",
+        "neonCrimson": "霓虹",
+        "forestObsidian": "墨翠",
+        "nebulaViolet": "紫夜",
+        "pureOled": "曜黑"
       }
     },
     "done": "完成",
