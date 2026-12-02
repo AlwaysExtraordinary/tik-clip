@@ -30,21 +30,21 @@
     "themeActiveBadge": "Active",
     "themes": {
       "light": {
-        "slateMist": "Slate Mist",
-        "warmPaper": "Warm Paper",
-        "celadonMist": "Celadon Mist",
-        "sakuraFilm": "Sakura Film",
-        "lavenderMist": "Lavender Mist",
-        "swissMono": "Swiss Mono"
+        "slateMist": "Azure",
+        "warmPaper": "Caramel",
+        "celadonMist": "Celadon",
+        "sakuraFilm": "Sakura",
+        "lavenderMist": "Lavender",
+        "swissMono": "Mono"
       },
       "dark": {
-        "charcoal": "Charcoal",
-        "midnightOcean": "Midnight Ocean",
-        "cinemaAmber": "Cinema Amber",
-        "neonCrimson": "Neon Crimson",
-        "forestObsidian": "Forest Obsidian",
-        "nebulaViolet": "Nebula Violet",
-        "pureOled": "Pure OLED"
+        "charcoal": "Cobalt",
+        "midnightOcean": "Ocean",
+        "cinemaAmber": "Amber",
+        "neonCrimson": "Crimson",
+        "forestObsidian": "Forest",
+        "nebulaViolet": "Violet",
+        "pureOled": "OLED"
       }
     },
     "done": "Done",

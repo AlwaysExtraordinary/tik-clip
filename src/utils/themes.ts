@@ -38,6 +38,7 @@ export const DEFAULT_DARK_THEME: DarkThemeId = 'charcoal';
 
 /** 浅色主题色板集合（6 套） */
 export const LIGHT_THEME_PALETTES: readonly ThemePaletteDefinition<LightThemeId>[] = [
+  // 晴蓝（默认浅色主题）
   {
     id: 'slate-mist',
     mode: 'light',
@@ -192,6 +193,7 @@ export const LIGHT_THEME_PALETTES: readonly ThemePaletteDefinition<LightThemeId>
 
 /** 深色主题色板集合（7 套） */
 export const DARK_THEME_PALETTES: readonly ThemePaletteDefinition<DarkThemeId>[] = [
+  // 星蓝（默认深色主题）
   {
     id: 'charcoal',
     mode: 'dark',

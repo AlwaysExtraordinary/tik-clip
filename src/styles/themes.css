@@ -3,7 +3,7 @@
  * 所有颜色变量同步映射至 Tailwind 语义类与 HeroUI v3 控件语义令牌
  */
 
-/* ==================== 浅色主题色板（默认：冷灰石板 slate-mist） ==================== */
+/* ==================== 浅色主题色板（默认：晴蓝 slate-mist） ==================== */
 :root,
 :root[data-light-theme='slate-mist'] {
   color-scheme: light;
@@ -63,7 +63,7 @@
   accent-color: var(--accent);
 }
 
-/* 浅色 - 暖纸焦糖 */
+/* 浅色 - 焦糖 */
 :root[data-light-theme='warm-paper'] {
   --background: #f6f3ee;
   --surface: #ebe5dc;
@@ -84,7 +84,7 @@
   --accent-foreground: #ffffff;
 }
 
-/* 浅色 - 青瓷森语 */
+/* 浅色 - 青瓷 */
 :root[data-light-theme='celadon-mist'] {
   --background: #f1f5f2;
   --surface: #e2eae4;
@@ -105,7 +105,7 @@
   --accent-foreground: #ffffff;
 }
 
-/* 浅色 - 樱雾绯红 */
+/* 浅色 - 绯樱 */
 :root[data-light-theme='sakura-film'] {
   --background: #f9f4f5;
   --surface: #efe6e8;
@@ -126,7 +126,7 @@
   --accent-foreground: #ffffff;
 }
 
-/* 浅色 - 烟紫鸢尾 */
+/* 浅色 - 烟紫 */
 :root[data-light-theme='lavender-mist'] {
   --background: #f4f3f8;
   --surface: #e7e4f0;
@@ -147,7 +147,7 @@
   --accent-foreground: #ffffff;
 }
 
-/* 浅色 - 极昼纯白 */
+/* 浅色 - 素白 */
 :root[data-light-theme='swiss-mono'] {
   --background: #fafafa;
   --surface: #efefef;
@@ -168,7 +168,7 @@
   --accent-foreground: #fafafa;
 }
 
-/* ==================== 深色主题色板（默认：沉稳炭灰 charcoal） ==================== */
+/* ==================== 深色主题色板（默认：星蓝 charcoal） ==================== */
 :root.dark,
 :root.dark[data-dark-theme='charcoal'] {
   color-scheme: dark;
@@ -228,7 +228,7 @@
   accent-color: var(--accent);
 }
 
-/* 深色 - 午夜深海 */
+/* 深色 - 深海 */
 :root.dark[data-dark-theme='midnight-ocean'] {
   --background: #0d131f;
   --surface: #151e2e;
@@ -249,7 +249,7 @@
   --accent-foreground: #082032;
 }
 
-/* 深色 - 黑金影院 */
+/* 深色 - 琥珀 */
 :root.dark[data-dark-theme='cinema-amber'] {
   --background: #13110f;
   --surface: #1e1b18;
@@ -270,7 +270,7 @@
   --accent-foreground: #1a130a;
 }
 
-/* 深色 - 暗夜霓虹 */
+/* 深色 - 霓虹 */
 :root.dark[data-dark-theme='neon-crimson'] {
   --background: #121014;
   --surface: #1c1820;
@@ -291,7 +291,7 @@
   --accent-foreground: #ffffff;
 }
 
-/* 深色 - 幽林暗翠 */
+/* 深色 - 墨翠 */
 :root.dark[data-dark-theme='forest-obsidian'] {
   --background: #0e1412;
   --surface: #16201d;
@@ -312,7 +312,7 @@
   --accent-foreground: #062419;
 }
 
-/* 深色 - 星云紫夜 */
+/* 深色 - 紫夜 */
 :root.dark[data-dark-theme='nebula-violet'] {
   --background: #11101a;
   --surface: #1b1928;
@@ -333,7 +333,7 @@
   --accent-foreground: #ffffff;
 }
 
-/* 深色 - 纯粹曜黑（OLED） */
+/* 深色 - 曜黑（OLED） */
 :root.dark[data-dark-theme='pure-oled'] {
   --background: #000000;
   --surface: #111113;
