@@ -130,6 +130,20 @@ function getFallbackBaseVersion() {
 }
 
 /**
+ * 查找目标 Tag 之前的上一个基准 Tag，避免目标 Tag 已存在时与自身比对导致空提交
+ * @param {string[]} tags 按版本号降序排列的 Tag 列表
+ * @param {string} targetTag 目标发布 Tag
+ * @returns {string}
+ */
+function findPreviousTag(tags, targetTag) {
+  const idx = tags.indexOf(targetTag);
+  if (idx >= 0) {
+    return tags[idx + 1] || '';
+  }
+  return tags[0] || '';
+}
+
+/**
  * 双轨版本计算器：支持正式版与 Beta 版分开独立计算，实现 Beta 毕业转正与 Beta 间多轮迭代
  * @param {object} params
  * @param {string} [params.manualVersion] 手动指定的版本号
@@ -167,7 +181,9 @@ function determineVersion({
 
     const tagName = raw;
     const pureVer = toNumericVersion(tagName);
-    const baseTag = isPrerelease ? latestAnyTag : latestFormalTag;
+    const baseTag = isPrerelease
+      ? findPreviousTag(allTags, tagName)
+      : findPreviousTag(formalTags, tagName);
     return { tagName, pureVer, baseTag };
   }
 

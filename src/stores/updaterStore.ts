@@ -8,6 +8,8 @@ import { isTauri } from '@/services/fileSystem';
 export const GITHUB_REPO = 'AlwaysExtraordinary/tik-clip';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
+const GITHUB_API_RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases`;
+const GITHUB_RELEASE_FETCH_TIMEOUT_MS = 6000;
 
 export type UpdateStatus =
   | 'idle'
@@ -18,6 +20,86 @@ export type UpdateStatus =
   | 'installing'
   | 'ready'
   | 'error';
+
+export type ReleaseNotesSource = 'github' | 'manifest' | null;
+
+interface GithubReleaseApiResponse {
+  tag_name?: string;
+  body?: string | null;
+  published_at?: string | null;
+}
+
+interface GithubReleaseInfo {
+  body: string | null;
+  publishedAt: string | null;
+}
+
+/**
+ * 规范化版本号字符串，去除前导 v/V 与首尾空白
+ * @param version 原始版本号或 Tag 名
+ * @returns 去除前导 v 后的版本号
+ */
+function normalizeVersionTag(version: string): string {
+  return version.trim().replace(/^v/i, '');
+}
+
+/**
+ * 从 GitHub Releases API 拉取指定版本的最新 Release 说明
+ * 解决 Draft 编辑或发布后修改说明但 latest.json 未同步更新的问题
+ * @param version 目标版本号（如 1.1.0 或 v1.1.0）
+ * @returns 成功时返回 Release 正文与发布时间，失败时返回 null
+ */
+async function fetchGithubReleaseInfo(version: string): Promise<GithubReleaseInfo | null> {
+  const normalizedVersion = normalizeVersionTag(version);
+  if (!normalizedVersion) return null;
+
+  const candidateUrls = [
+    `${GITHUB_API_RELEASES_URL}/tags/v${encodeURIComponent(normalizedVersion)}`,
+    `${GITHUB_API_RELEASES_URL}/tags/${encodeURIComponent(normalizedVersion)}`,
+    `${GITHUB_API_RELEASES_URL}/latest`,
+  ];
+
+  for (const url of candidateUrls) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), GITHUB_RELEASE_FETCH_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal,
+      });
+
+      if (response.status === 404) {
+        continue;
+      }
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const data = (await response.json()) as GithubReleaseApiResponse;
+
+      // /latest 兜底时校验 tag 是否与当前目标版本匹配，避免误用其他版本说明
+      if (url.endsWith('/latest') && data.tag_name) {
+        const latestTag = normalizeVersionTag(data.tag_name);
+        if (latestTag !== normalizedVersion && !latestTag.startsWith(`${normalizedVersion}-`)) {
+          return null;
+        }
+      }
+
+      return {
+        body: typeof data.body === 'string' ? data.body.trim() || null : null,
+        publishedAt: typeof data.published_at === 'string' ? data.published_at : null,
+      };
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  return null;
+}
 
 // 模块级持有 Tauri 原生 Update 资源句柄，避免存入 Zustand 响应式状态引发资源泄漏
 let pendingUpdate: Update | null = null;
@@ -93,6 +175,8 @@ interface UpdaterState {
   status: UpdateStatus;
   availableVersion: string | null;
   releaseNotes: string | null;
+  releaseNotesSource: ReleaseNotesSource;
+  isFetchingReleaseNotes: boolean;
   releaseDate: string | null;
   downloadedBytes: number;
   totalBytes: number | null;
@@ -102,6 +186,7 @@ interface UpdaterState {
   initVersion: () => Promise<void>;
   openUpdateModal: () => void;
   closeUpdateModal: () => void;
+  fetchReleaseNotes: (targetVersion?: string) => Promise<void>;
   checkForUpdates: (options?: { silent?: boolean }) => Promise<void>;
   downloadAndInstallUpdate: () => Promise<void>;
   relaunchApp: () => Promise<void>;
@@ -112,6 +197,8 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
   status: 'idle',
   availableVersion: null,
   releaseNotes: null,
+  releaseNotesSource: null,
+  isFetchingReleaseNotes: false,
   releaseDate: null,
   downloadedBytes: 0,
   totalBytes: null,
@@ -131,11 +218,43 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
     }
   },
 
-  // 打开更新详情弹窗
-  openUpdateModal: () => set({ isUpdateModalOpen: true }),
+  // 打开更新详情弹窗，若尚未从 GitHub 拉取到最新 Release 说明则自动补拉
+  openUpdateModal: () => {
+    set({ isUpdateModalOpen: true });
+    const { availableVersion, releaseNotesSource, isFetchingReleaseNotes } = get();
+    if (availableVersion && releaseNotesSource !== 'github' && !isFetchingReleaseNotes) {
+      void get().fetchReleaseNotes(availableVersion);
+    }
+  },
 
   // 关闭更新详情弹窗
   closeUpdateModal: () => set({ isUpdateModalOpen: false }),
+
+  /**
+   * 从 GitHub Releases 拉取指定版本的最新更新说明并更新状态
+   * @param targetVersion 目标版本号（省略时使用当前检测到的 availableVersion）
+   */
+  fetchReleaseNotes: async (targetVersion) => {
+    const version = targetVersion ?? get().availableVersion;
+    if (!version || get().isFetchingReleaseNotes) return;
+
+    set({ isFetchingReleaseNotes: true });
+    try {
+      const githubRelease = await fetchGithubReleaseInfo(version);
+      // 防止异步返回期间检测版本已变化导致旧数据覆盖
+      if (get().availableVersion !== version) return;
+
+      if (githubRelease?.body) {
+        set({
+          releaseNotes: githubRelease.body,
+          releaseNotesSource: 'github',
+          releaseDate: githubRelease.publishedAt ?? get().releaseDate,
+        });
+      }
+    } finally {
+      set({ isFetchingReleaseNotes: false });
+    }
+  },
 
   /**
    * 检查 GitHub Release 是否有可用更新
@@ -167,11 +286,18 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
       if (update) {
         await releasePendingUpdate();
         pendingUpdate = update;
+
+        const manifestNotes = update.body?.trim() || null;
+        const githubRelease = await fetchGithubReleaseInfo(update.version);
+        const resolvedNotes = githubRelease?.body || manifestNotes;
+
         set({
           status: 'available',
           availableVersion: update.version,
-          releaseNotes: update.body?.trim() || null,
-          releaseDate: update.date ?? null,
+          releaseNotes: resolvedNotes,
+          releaseNotesSource: githubRelease?.body ? 'github' : manifestNotes ? 'manifest' : null,
+          isFetchingReleaseNotes: false,
+          releaseDate: githubRelease?.publishedAt ?? update.date ?? null,
           errorMessage: null,
         });
       } else {
@@ -180,6 +306,8 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
           status: silent ? 'idle' : 'up-to-date',
           availableVersion: null,
           releaseNotes: null,
+          releaseNotesSource: null,
+          isFetchingReleaseNotes: false,
           releaseDate: null,
           errorMessage: null,
         });

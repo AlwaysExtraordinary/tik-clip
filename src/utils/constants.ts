@@ -11,14 +11,25 @@ export const FONT_SERIF =
 export interface SidebarTabConfig {
   id: SidebarTabId;
   icon: string;
+  activeIcon: string;
   labelKey: 'nav.clips' | 'nav.videos' | 'nav.coverflow';
 }
 
 /** 侧边栏导航标签页元数据配置 */
 export const SIDEBAR_TABS: readonly SidebarTabConfig[] = [
-  { id: '/clips', icon: 'lucide:zap', labelKey: 'nav.clips' },
-  { id: '/videos', icon: 'lucide:square-play', labelKey: 'nav.videos' },
-  { id: '/coverflow', icon: 'lucide:gallery-horizontal-end', labelKey: 'nav.coverflow' },
+  { id: '/clips', icon: 'lucide:zap', activeIcon: 'custom:zap-filled', labelKey: 'nav.clips' },
+  {
+    id: '/videos',
+    icon: 'lucide:square-play',
+    activeIcon: 'custom:square-play-filled',
+    labelKey: 'nav.videos',
+  },
+  {
+    id: '/coverflow',
+    icon: 'lucide:gallery-horizontal-end',
+    activeIcon: 'custom:gallery-horizontal-end-filled',
+    labelKey: 'nav.coverflow',
+  },
 ];
 
 /** 默认侧边栏标签页排列顺序 */

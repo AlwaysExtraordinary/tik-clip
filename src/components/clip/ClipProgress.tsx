@@ -6,69 +6,86 @@ interface ClipProgressProps {
   currentTime: number;
   startTime: number;
   endTime: number;
+  /** 是否可见（仅在底部控制栏完全隐藏后显示，避免与控制栏淡出动画重叠） */
+  isVisible?: boolean;
 }
 
 /**
- * 根据剩余时间（时 / 分 / 秒区间）获取轨道与文本的固定宽度类名
- * 避免播放过程中因数字位数与字符宽度变化导致进度条容器伸缩抖动
+ * 根据时间区间（时 / 分 / 秒）获取剩余时间文本的固定宽度类名
+ * 采用充足的整数宽度，避免播放过程中因数字位数变化或跨区间切换导致进度条位置偏移
+ * @param durationSeconds 用于确定宽度区间的参考时长（秒）
  */
-function getTimeIntervalConfig(remaining: number) {
-  if (remaining >= 3600) {
-    // 小时区间 (如 "1h 12min 30s")
-    return {
-      trackWidth: 'w-24',
-      textWidth: 'w-18',
-    };
+function getTextWidthClass(durationSeconds: number): string {
+  if (durationSeconds >= 3600) {
+    // 小时区间 (如 "12h 59min 59s")
+    return 'w-22';
   }
-  if (remaining >= 60) {
-    // 分钟区间 (如 "12min 30s")
-    return {
-      trackWidth: 'w-24',
-      textWidth: 'w-14',
-    };
+  if (durationSeconds >= 60) {
+    // 分钟区间 (如 "59min 59s")
+    return 'w-16';
   }
   // 秒区间 (如 "45s", "9.4s")
-  return {
-    trackWidth: 'w-24',
-    textWidth: 'w-7',
-  };
+  return 'w-8';
 }
 
-export const ClipProgress: React.FC<ClipProgressProps> = ({ currentTime, startTime, endTime }) => {
+export const ClipProgress: React.FC<ClipProgressProps> = ({
+  currentTime,
+  startTime,
+  endTime,
+  isVisible = true,
+}) => {
   const clipDuration = Math.max(0.1, endTime - startTime);
   const elapsed = Math.max(0, Math.min(currentTime - startTime, clipDuration));
   const remaining = Math.max(0, endTime - currentTime);
   const percentage = Math.min(100, Math.max(0, (elapsed / clipDuration) * 100));
 
-  const { trackWidth, textWidth } = getTimeIntervalConfig(remaining);
+  // 基于片段总时长固定文本宽度，防止倒计时跨分/秒阈值时容器收缩引起进度条横向位移
+  const textWidth = getTextWidthClass(Math.max(clipDuration, remaining));
 
   return (
     <div
+      aria-hidden={!isVisible}
       className={cn(
-        'pointer-events-none absolute right-6 bottom-6 z-20 flex items-center gap-2.5 rounded-full px-3.5 py-1.5',
-        'bg-surface/75 border-border/50 ring-foreground/[0.06] shadow-card border ring-1 ring-inset backdrop-blur-md',
-        'animate-in fade-in duration-250'
+        'pointer-events-none absolute right-6 bottom-6 z-20 inline-flex h-7 items-center rounded-full',
+        isVisible
+          ? 'visible transition-none'
+          : 'invisible transition-[visibility] duration-150 motion-reduce:transition-none'
       )}
     >
-      {/* 迷你进度条轨道 */}
+      {/* 独立磨砂玻璃背景层：纯 opacity 过渡且不使用 transform/filter 关键帧，消除显隐结束时的亚像素微移 */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-0 rounded-full',
+          'bg-surface/75 border-border/50 ring-foreground/[0.06] shadow-card border ring-1 ring-inset backdrop-blur-md',
+          'transition-opacity ease-out motion-reduce:transition-none',
+          isVisible ? 'opacity-100 duration-200' : 'opacity-0 duration-150'
+        )}
+      />
+
+      {/* 前景内容层：保持稳定合成层与整数像素尺寸，防止淡入淡出结束时发生像素回弹 */}
       <div
         className={cn(
-          'bg-foreground/15 h-1 overflow-hidden rounded-full transition-[width] duration-200',
-          trackWidth
+          'relative z-10 flex h-full items-center gap-2 px-4 will-change-[opacity]',
+          'transition-opacity ease-out motion-reduce:transition-none',
+          isVisible ? 'opacity-100 duration-200' : 'opacity-0 duration-150'
         )}
       >
-        <div className="bg-accent h-full rounded-full" style={{ width: `${percentage}%` }} />
-      </div>
+        {/* 迷你进度条轨道 */}
+        <div className="bg-foreground/15 h-1 w-24 shrink-0 overflow-hidden rounded-full">
+          <div className="bg-accent h-full rounded-full" style={{ width: `${percentage}%` }} />
+        </div>
 
-      {/* 剩余时间文本 */}
-      <span
-        className={cn(
-          'text-foreground/85 text-right text-[11px] font-medium whitespace-nowrap tabular-nums',
-          textWidth
-        )}
-      >
-        {formatSecondsShort(remaining)}
-      </span>
+        {/* 剩余时间文本 */}
+        <span
+          className={cn(
+            'text-foreground/85 shrink-0 text-right text-[11px] leading-4 font-medium whitespace-nowrap tabular-nums',
+            textWidth
+          )}
+        >
+          {formatSecondsShort(remaining)}
+        </span>
+      </div>
     </div>
   );
 };

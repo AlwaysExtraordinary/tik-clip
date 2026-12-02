@@ -89,6 +89,25 @@ import galleryHorizontalEnd from '@iconify-icons/lucide/gallery-horizontal-end';
 import chartColumnStacked from '@iconify-icons/lucide/chart-column-stacked';
 import bookOpen from '@iconify-icons/lucide/book-open';
 
+// 侧边栏选中态实心图标（与对应 Lucide 图标保持一致的 24x24 几何外轮廓）
+const zapFilled: typeof zap = {
+  width: 24,
+  height: 24,
+  body: '<path fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>',
+};
+
+const squarePlayFilled: typeof zap = {
+  width: 24,
+  height: 24,
+  body: '<path fill="currentColor" fill-rule="evenodd" d="M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3ZM9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/>',
+};
+
+const galleryHorizontalEndFilled: typeof zap = {
+  width: 24,
+  height: 24,
+  body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M2 7v10M6 5v14"/><rect width="12" height="18" x="10" y="3" rx="2" fill="currentColor"/></g>',
+};
+
 /**
  * 集中注册项目中所有使用的 Lucide 图标至 Iconify 本地离线缓存
  * 彻底杜绝运行时在线 HTTP 请求，实现零延迟、零闪烁与纯离线可用
@@ -177,6 +196,10 @@ export function setupIcons(): void {
     'lucide:gallery-horizontal-end': galleryHorizontalEnd,
     'lucide:chart-column-stacked': chartColumnStacked,
     'lucide:book-open': bookOpen,
+
+    'custom:zap-filled': zapFilled,
+    'custom:square-play-filled': squarePlayFilled,
+    'custom:gallery-horizontal-end-filled': galleryHorizontalEndFilled,
   };
 
   Object.entries(iconMap).forEach(([name, iconData]) => {

@@ -17,6 +17,7 @@ import {
   openExternalLink,
   useUpdaterStore,
 } from '@/stores/updaterStore';
+import { ReleaseNotesContent } from '@/components/updater/ReleaseNotesContent';
 import appLogoDark from '@/assets/svg/tik-clip.svg';
 import appLogoLight from '@/assets/svg/tik-clip-white.svg';
 
@@ -209,8 +210,8 @@ export const AboutSettings: React.FC = () => {
                 <span className="text-xs font-medium text-foreground">
                   {t('updater.releaseNotes')}
                 </span>
-                <div className="scrollbar max-h-36 overflow-y-auto overscroll-contain rounded-xl bg-background/50 border border-border/50 p-3 text-xs leading-relaxed text-foreground-muted whitespace-pre-wrap">
-                  {releaseNotes}
+                <div className="scrollbar mt-0.5 max-h-40 overflow-y-auto overscroll-contain rounded-xl bg-background/50 border border-border/50 p-3">
+                  <ReleaseNotesContent content={releaseNotes} />
                 </div>
               </div>
             )}
