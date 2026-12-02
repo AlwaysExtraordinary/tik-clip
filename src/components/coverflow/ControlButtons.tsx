@@ -49,7 +49,7 @@ export const ControlButtons: React.FC<ControlButtonsProps> = memo(
               onPress={onOpen}
               aria-label={t('coverflow.openCover', '打开封面')}
               className="size-8 min-w-8 @3xl:size-auto @3xl:h-8 @3xl:px-3.5 p-0 gap-1.5 shadow-subtle 
-            bg-surface/80 dark:bg-zinc-900/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
+            bg-surface/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
             >
               <Icon icon="lucide:book-open" className="size-4 @3xl:size-3.5" />
               <span className="hidden @3xl:inline text-xs font-medium">
@@ -79,7 +79,7 @@ export const ControlButtons: React.FC<ControlButtonsProps> = memo(
             variant="outline"
             onPress={onExit}
             aria-label={t('coverflow.exit', '返回')}
-            className="size-8 shadow-subtle bg-surface/80 dark:bg-zinc-900/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
+            className="size-8 shadow-subtle bg-surface/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
           >
             <Icon icon="lucide:x" className="size-4 @3xl:size-3.5" />
           </Button>
@@ -104,7 +104,7 @@ export const ControlButtons: React.FC<ControlButtonsProps> = memo(
             variant="outline"
             onPress={onPrev}
             aria-label={t('coverflow.prev', '上一个')}
-            className="size-full shadow-subtle bg-surface/80 dark:bg-zinc-900/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
+            className="size-full shadow-subtle bg-surface/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
           >
             <Icon icon="lucide:chevron-left" className="size-5 @3xl:size-4" />
           </Button>
@@ -129,7 +129,7 @@ export const ControlButtons: React.FC<ControlButtonsProps> = memo(
             variant="outline"
             onPress={onNext}
             aria-label={t('coverflow.next', '下一个')}
-            className="size-full shadow-subtle bg-surface/80 dark:bg-zinc-900/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
+            className="size-full shadow-subtle bg-surface/80 backdrop-blur-md hover:bg-surface-hover active:scale-95"
           >
             <Icon icon="lucide:chevron-right" className="size-5 @3xl:size-4" />
           </Button>

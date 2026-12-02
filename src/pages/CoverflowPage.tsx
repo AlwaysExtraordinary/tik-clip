@@ -8,6 +8,7 @@ import { Video } from '@/types/video';
 import { useDirectory } from '@/hooks/useDirectory';
 import { useClipsFeedStore } from '@/stores/clipsFeedStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useResolvedTheme } from '@/hooks/useTheme';
 import { Icon } from '@iconify/react';
 import { EmptyState } from '@/components/video/EmptyState';
 import { CoverflowCanvas } from '@/components/coverflow/CoverflowCanvas';
@@ -70,7 +71,8 @@ const getInitialViewMode = (): ViewMode => {
 export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { theme, showCoverflowPreview, coverflowLoopScroll } = useSettingsStore();
+  const { showCoverflowPreview, coverflowLoopScroll } = useSettingsStore();
+  const { mode: resolvedThemeMode, palette: activeThemePalette } = useResolvedTheme();
 
   const { directoryRef, directoryHandle, isScanning, hasDirectoryPermission } = useDirectory();
   const activeDirectory = useMemo(
@@ -149,29 +151,19 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
   // 记录所有创建的 ObjectURL，用于在组件卸载或更新时释放内存
   const createdUrlsRef = useRef<string[]>([]);
 
-  // 1. 同步深浅色主题至 Three.js 场景
+  // 1. 同步当前生效的深浅模式与主题色板至 Three.js 场景（含背景色与盒体塑料边）
   useEffect(() => {
     if (!scene) return;
-
-    const applyCurrentTheme = () => {
-      const isDark = document.documentElement.classList.contains('dark');
-      scene.setTheme(isDark ? 'dark' : 'light');
-    };
-
-    applyCurrentTheme();
-
-    // 观察根节点 dark 类名变更
-    const observer = new MutationObserver(() => {
-      applyCurrentTheme();
+    scene.setTheme(resolvedThemeMode, {
+      background: activeThemePalette.colors.background,
+      plasticEdge: activeThemePalette.colors.plasticEdge,
     });
-
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class'],
-    });
-
-    return () => observer.disconnect();
-  }, [scene, theme]);
+  }, [
+    scene,
+    resolvedThemeMode,
+    activeThemePalette.colors.background,
+    activeThemePalette.colors.plasticEdge,
+  ]);
 
   // 2. 响应页面可见性：激活时恢复并重算布局，非激活时暂停动画以节约系统资源
   useEffect(() => {
@@ -621,7 +613,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
       {/* 筛选无匹配结果时的温和提示 */}
       {filteredMovies.length === 0 && movies.length > 0 && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none">
-          <div className="p-6 rounded-2xl bg-surface/80 dark:bg-zinc-900/80 border border-border backdrop-blur-md text-center max-w-xs shadow-floating">
+          <div className="p-6 rounded-2xl bg-surface/80 border border-border backdrop-blur-md text-center max-w-xs shadow-floating">
             <Icon icon="lucide:film" className="size-8 mx-auto text-foreground-muted/60 mb-2" />
             <p className="text-sm font-medium text-foreground">
               {t('coverflow.noMatchingCovers', '未找到匹配该演员的封面')}

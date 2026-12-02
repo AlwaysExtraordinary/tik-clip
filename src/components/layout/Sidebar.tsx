@@ -80,13 +80,13 @@ export const Sidebar: React.FC = () => {
       <div className="flex flex-col items-center gap-3 w-full">
         <div className="w-full flex items-center justify-start pb-0.5">
           {/* 品牌图标 */}
-          <div className="pl-1">
+          <div className="pl-2.5">
             <img src={brandIconLight} className="w-25 dark:hidden" alt="Tik Clip" />
             <img src={brandIconDark} className="w-25 hidden dark:block" alt="Tik Clip" />
           </div>
         </div>
 
-        <nav aria-label={t('nav.navigation')} className="flex flex-col items-center gap-3 w-full">
+        <nav aria-label={t('nav.navigation')} className="flex flex-col items-center gap-1.5 w-full">
           {visibleTabs.map((tabId) => {
             const tab = SIDEBAR_TAB_MAP[tabId];
             const clipsRefreshAction =
@@ -99,7 +99,7 @@ export const Sidebar: React.FC = () => {
                   className={cn(
                     'absolute right-1.5 top-1/2 -translate-y-1/2 z-10',
                     'inline-flex size-6 items-center justify-center rounded-md',
-                    'text-foreground-muted hover:text-foreground hover:bg-foreground/10 active:scale-90',
+                    'text-accent/80 hover:text-accent hover:bg-accent/15 active:scale-90',
                     'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto',
                     'focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
                     'transition-[opacity,background-color,color,scale] duration-150 cursor-pointer'
@@ -177,7 +177,7 @@ interface NavTabProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
 const NavTab: React.FC<NavTabProps> = ({
   to,
   icon,
-  iconClassName = 'size-4',
+  iconClassName = 'size-5 shrink-0',
   className,
   text,
   action,
@@ -192,11 +192,13 @@ const NavTab: React.FC<NavTabProps> = ({
         onClick={onClick}
         className={({ isActive }) =>
           cn(
-            'w-full py-2 px-3 rounded-lg flex items-center justify-start gap-1.5 text-sm font-medium text-center transition-colors duration-200 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+            'w-full py-2.5 px-3 rounded-xl flex items-center justify-start gap-2.5 text-sm bg-background transition-[color] duration-150',
+            'group-hover:bg-surface active:bg-surface-hover',
+            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
             action && 'pr-9',
             isActive
-              ? 'bg-surface-active text-foreground font-bold shadow-md'
-              : 'bg-surface/80 text-foreground-muted group-hover:bg-surface group-hover:text-foreground',
+              ? 'text-accent font-semibold'
+              : 'text-foreground/75 font-medium group-hover:text-foreground',
             className
           )
         }

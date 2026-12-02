@@ -1,0 +1,355 @@
+/**
+ * 多套浅色（6 套）与深色（7 套）主题色板定义
+ * 所有颜色变量同步映射至 Tailwind 语义类与 HeroUI v3 控件语义令牌
+ */
+
+/* ==================== 浅色主题色板（默认：冷灰石板 slate-mist） ==================== */
+:root,
+:root[data-light-theme='slate-mist'] {
+  color-scheme: light;
+
+  --background: #f3f4f6;
+  --surface: #e4e5e7;
+  --surface-secondary: #f0f1f3;
+  --surface-tertiary: #dfe1e5;
+  --surface-hover: #dadce0;
+  --surface-active: #c8ccd3;
+  --overlay: #ffffff;
+  --field-background: #ffffff;
+  --segment: #ffffff;
+  --foreground: #111827;
+  --foreground-muted: #6b7280;
+  --border: #c5c9d2;
+  --border-strong: #b6bbc6;
+  --separator: #d6d9e0;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-foreground: #ffffff;
+  --danger: #ef4444;
+  --danger-hover: #dc2626;
+  --danger-foreground: #ffffff;
+
+  /* HeroUI v3 语义变量联动映射（浅色） */
+  --surface-foreground: var(--foreground);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary-foreground: var(--foreground);
+  --overlay-foreground: var(--foreground);
+  --field-foreground: var(--foreground);
+  --field-placeholder: var(--foreground-muted);
+  --field-border: var(--border);
+  --segment-foreground: var(--foreground);
+  --muted: var(--foreground-muted);
+  --default: var(--surface-hover);
+  --default-foreground: var(--foreground);
+  --default-hover: var(--surface-active);
+  --focus: var(--accent);
+  --link: var(--foreground);
+  --backdrop: rgba(0, 0, 0, 0.4);
+  --accent-soft: color-mix(in oklab, var(--accent) 15%, transparent);
+  --accent-soft-foreground: color-mix(in oklab, var(--accent) 72%, var(--foreground) 28%);
+  --accent-soft-hover: color-mix(in oklab, var(--accent) 22%, transparent);
+  --background-secondary: color-mix(in oklab, var(--background) 96%, var(--foreground) 4%);
+  --background-tertiary: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
+  --default-soft: color-mix(in oklab, var(--default) 55%, transparent);
+  --default-soft-foreground: var(--default-foreground);
+  --default-soft-hover: color-mix(in oklab, var(--default) 70%, transparent);
+  --separator-secondary: color-mix(in oklab, var(--surface) 85%, var(--foreground) 15%);
+  --separator-tertiary: color-mix(in oklab, var(--surface) 80%, var(--foreground) 20%);
+  --border-secondary: color-mix(in oklab, var(--surface) 78%, var(--foreground) 22%);
+  --border-tertiary: color-mix(in oklab, var(--surface) 66%, var(--foreground) 34%);
+  --scrollbar-thumb: color-mix(in oklab, var(--foreground-muted) 28%, transparent);
+  --scrollbar-thumb-hover: color-mix(in oklab, var(--foreground-muted) 46%, transparent);
+
+  accent-color: var(--accent);
+}
+
+/* 浅色 - 暖纸焦糖 */
+:root[data-light-theme='warm-paper'] {
+  --background: #f6f3ee;
+  --surface: #ebe5dc;
+  --surface-secondary: #f4efe8;
+  --surface-tertiary: #e3dbcf;
+  --surface-hover: #e0d7ca;
+  --surface-active: #d2c7b6;
+  --overlay: #fdfbf8;
+  --field-background: #fdfbf8;
+  --segment: #fdfbf8;
+  --foreground: #2a241e;
+  --foreground-muted: #75685b;
+  --border: #d6ccbe;
+  --border-strong: #c4b7a5;
+  --separator: #e2d9cc;
+  --accent: #c25e28;
+  --accent-hover: #a84e1e;
+  --accent-foreground: #ffffff;
+}
+
+/* 浅色 - 青瓷森语 */
+:root[data-light-theme='celadon-mist'] {
+  --background: #f1f5f2;
+  --surface: #e2eae4;
+  --surface-secondary: #eef3ef;
+  --surface-tertiary: #d7e2da;
+  --surface-hover: #d4e0d7;
+  --surface-active: #c3d3c8;
+  --overlay: #fafcfa;
+  --field-background: #fafcfa;
+  --segment: #fafcfa;
+  --foreground: #15241b;
+  --foreground-muted: #5c7164;
+  --border: #c5d4c9;
+  --border-strong: #b0c4b6;
+  --separator: #d6e2d9;
+  --accent: #1f7a53;
+  --accent-hover: #186343;
+  --accent-foreground: #ffffff;
+}
+
+/* 浅色 - 樱雾绯红 */
+:root[data-light-theme='sakura-film'] {
+  --background: #f9f4f5;
+  --surface: #efe6e8;
+  --surface-secondary: #f6f0f1;
+  --surface-tertiary: #e6d9dc;
+  --surface-hover: #e4d6da;
+  --surface-active: #d6c3c9;
+  --overlay: #fffcfd;
+  --field-background: #fffcfd;
+  --segment: #fffcfd;
+  --foreground: #24171b;
+  --foreground-muted: #786168;
+  --border: #deced3;
+  --border-strong: #ceb8bf;
+  --separator: #e8dce0;
+  --accent: #d92d58;
+  --accent-hover: #be2149;
+  --accent-foreground: #ffffff;
+}
+
+/* 浅色 - 烟紫鸢尾 */
+:root[data-light-theme='lavender-mist'] {
+  --background: #f4f3f8;
+  --surface: #e7e4f0;
+  --surface-secondary: #f1eff7;
+  --surface-tertiary: #dcd8e9;
+  --surface-hover: #dad5e8;
+  --surface-active: #cac3de;
+  --overlay: #fcfbff;
+  --field-background: #fcfbff;
+  --segment: #fcfbff;
+  --foreground: #1d192b;
+  --foreground-muted: #69627d;
+  --border: #cfc9de;
+  --border-strong: #bdb5d1;
+  --separator: #ded9ea;
+  --accent: #6d4aff;
+  --accent-hover: #5a37eb;
+  --accent-foreground: #ffffff;
+}
+
+/* 浅色 - 极昼纯白 */
+:root[data-light-theme='swiss-mono'] {
+  --background: #fafafa;
+  --surface: #efefef;
+  --surface-secondary: #f6f6f6;
+  --surface-tertiary: #e6e6e6;
+  --surface-hover: #e4e4e7;
+  --surface-active: #d4d4d8;
+  --overlay: #ffffff;
+  --field-background: #ffffff;
+  --segment: #ffffff;
+  --foreground: #09090b;
+  --foreground-muted: #71717a;
+  --border: #d4d4d8;
+  --border-strong: #bdbdc4;
+  --separator: #e4e4e7;
+  --accent: #18181b;
+  --accent-hover: #27272a;
+  --accent-foreground: #fafafa;
+}
+
+/* ==================== 深色主题色板（默认：沉稳炭灰 charcoal） ==================== */
+:root.dark,
+:root.dark[data-dark-theme='charcoal'] {
+  color-scheme: dark;
+
+  --background: #121214;
+  --surface: #1c1c20;
+  --surface-secondary: #222227;
+  --surface-tertiary: #28282f;
+  --surface-hover: #26262c;
+  --surface-active: #303038;
+  --overlay: #222227;
+  --field-background: #1a1a1e;
+  --segment: #34343d;
+  --foreground: #f3f3f3;
+  --foreground-muted: #9ca3af;
+  --border: #2c2c34;
+  --border-strong: #3c3c46;
+  --separator: #27272f;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-foreground: #ffffff;
+  --danger: #ef4444;
+  --danger-hover: #f87171;
+  --danger-foreground: #ffffff;
+
+  /* HeroUI v3 语义变量联动映射（深色） */
+  --surface-foreground: var(--foreground);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary-foreground: var(--foreground);
+  --overlay-foreground: var(--foreground);
+  --field-foreground: var(--foreground);
+  --field-placeholder: var(--foreground-muted);
+  --field-border: var(--border);
+  --segment-foreground: var(--foreground);
+  --muted: var(--foreground-muted);
+  --default: var(--surface-hover);
+  --default-foreground: var(--foreground);
+  --default-hover: var(--surface-active);
+  --focus: var(--accent);
+  --link: var(--foreground);
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  --accent-soft-foreground: color-mix(in oklab, var(--accent) 82%, var(--foreground) 18%);
+  --accent-soft-hover: color-mix(in oklab, var(--accent) 20%, transparent);
+  --background-secondary: color-mix(in oklab, var(--background) 96%, var(--foreground) 4%);
+  --background-tertiary: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
+  --default-soft: color-mix(in oklab, var(--default) 55%, transparent);
+  --default-soft-foreground: var(--default-foreground);
+  --default-soft-hover: color-mix(in oklab, var(--default) 70%, transparent);
+  --separator-secondary: color-mix(in oklab, var(--surface) 85%, var(--foreground) 15%);
+  --separator-tertiary: color-mix(in oklab, var(--surface) 80%, var(--foreground) 20%);
+  --border-secondary: color-mix(in oklab, var(--surface) 78%, var(--foreground) 22%);
+  --border-tertiary: color-mix(in oklab, var(--surface) 66%, var(--foreground) 34%);
+  --scrollbar-thumb: color-mix(in oklab, var(--foreground-muted) 28%, transparent);
+  --scrollbar-thumb-hover: color-mix(in oklab, var(--foreground-muted) 46%, transparent);
+
+  accent-color: var(--accent);
+}
+
+/* 深色 - 午夜深海 */
+:root.dark[data-dark-theme='midnight-ocean'] {
+  --background: #0d131f;
+  --surface: #151e2e;
+  --surface-secondary: #1a2538;
+  --surface-tertiary: #202d44;
+  --surface-hover: #1f2b41;
+  --surface-active: #293854;
+  --overlay: #1a2538;
+  --field-background: #121b2a;
+  --segment: #2b3c59;
+  --foreground: #ebf1f8;
+  --foreground-muted: #8ea1bc;
+  --border: #25334d;
+  --border-strong: #334769;
+  --separator: #202d44;
+  --accent: #38bdf8;
+  --accent-hover: #5ccbfa;
+  --accent-foreground: #082032;
+}
+
+/* 深色 - 黑金影院 */
+:root.dark[data-dark-theme='cinema-amber'] {
+  --background: #13110f;
+  --surface: #1e1b18;
+  --surface-secondary: #25211d;
+  --surface-tertiary: #2c2722;
+  --surface-hover: #2a2520;
+  --surface-active: #362f28;
+  --overlay: #25211d;
+  --field-background: #1a1714;
+  --segment: #3a332b;
+  --foreground: #f5f0e8;
+  --foreground-muted: #a89d8e;
+  --border: #332d27;
+  --border-strong: #453c34;
+  --separator: #2b2620;
+  --accent: #e59a3c;
+  --accent-hover: #efad58;
+  --accent-foreground: #1a130a;
+}
+
+/* 深色 - 暗夜霓虹 */
+:root.dark[data-dark-theme='neon-crimson'] {
+  --background: #121014;
+  --surface: #1c1820;
+  --surface-secondary: #231e28;
+  --surface-tertiary: #2a2430;
+  --surface-hover: #28222e;
+  --surface-active: #342c3c;
+  --overlay: #231e28;
+  --field-background: #18141c;
+  --segment: #393042;
+  --foreground: #f6f2f8;
+  --foreground-muted: #a598af;
+  --border: #322b3a;
+  --border-strong: #443a4f;
+  --separator: #292330;
+  --accent: #f43f6e;
+  --accent-hover: #fb6188;
+  --accent-foreground: #ffffff;
+}
+
+/* 深色 - 幽林暗翠 */
+:root.dark[data-dark-theme='forest-obsidian'] {
+  --background: #0e1412;
+  --surface: #16201d;
+  --surface-secondary: #1c2824;
+  --surface-tertiary: #22312c;
+  --surface-hover: #202e29;
+  --surface-active: #293b35;
+  --overlay: #1c2824;
+  --field-background: #131c19;
+  --segment: #2d413a;
+  --foreground: #ecf4f0;
+  --foreground-muted: #8ea89c;
+  --border: #273832;
+  --border-strong: #364d45;
+  --separator: #21302b;
+  --accent: #34d399;
+  --accent-hover: #52dfac;
+  --accent-foreground: #062419;
+}
+
+/* 深色 - 星云紫夜 */
+:root.dark[data-dark-theme='nebula-violet'] {
+  --background: #11101a;
+  --surface: #1b1928;
+  --surface-secondary: #221f32;
+  --surface-tertiary: #29253c;
+  --surface-hover: #272338;
+  --surface-active: #332e4a;
+  --overlay: #221f32;
+  --field-background: #171522;
+  --segment: #373252;
+  --foreground: #f1effa;
+  --foreground-muted: #9d97b8;
+  --border: #302c46;
+  --border-strong: #423c61;
+  --separator: #28243b;
+  --accent: #7c5cff;
+  --accent-hover: #947aff;
+  --accent-foreground: #ffffff;
+}
+
+/* 深色 - 纯粹曜黑（OLED） */
+:root.dark[data-dark-theme='pure-oled'] {
+  --background: #000000;
+  --surface: #111113;
+  --surface-secondary: #17171a;
+  --surface-tertiary: #1e1e22;
+  --surface-hover: #1d1d21;
+  --surface-active: #27272c;
+  --overlay: #18181b;
+  --field-background: #0e0e10;
+  --segment: #2c2c32;
+  --foreground: #fafafa;
+  --foreground-muted: #a1a1aa;
+  --border: #26262a;
+  --border-strong: #38383f;
+  --separator: #1f1f24;
+  --accent: #f4f4f5;
+  --accent-hover: #ffffff;
+  --accent-foreground: #09090b;
+}

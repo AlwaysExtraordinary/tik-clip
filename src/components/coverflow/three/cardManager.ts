@@ -258,10 +258,12 @@ export class CardManager {
   /**
    * 切换亮色/暗色主题，同步材质颜色与倒影透明度
    * @param themeMode 主题模式
+   * @param plasticEdgeColor 可选的自定义塑料边缘色（跟随当前主题色板）
    */
-  public setTheme(themeMode: ThemeMode): void {
+  public setTheme(themeMode: ThemeMode, plasticEdgeColor?: string): void {
     const isDark = themeMode === 'dark';
-    const plasticColor = isDark ? THEME_CONFIG.plasticEdgeDark : THEME_CONFIG.plasticEdgeLight;
+    const plasticColor =
+      plasticEdgeColor || (isDark ? THEME_CONFIG.plasticEdgeDark : THEME_CONFIG.plasticEdgeLight);
 
     if (this.plasticEdgeMat) {
       this.plasticEdgeMat.color.set(plasticColor);

@@ -21,7 +21,13 @@ import {
   WHEEL_CONFIG,
 } from './config';
 import { getFrameLerpFactor } from './mathUtils';
-import { BookOpenTransitionOptions, CardMesh, ThemeMode, TransitionDirection } from './types';
+import {
+  BookOpenTransitionOptions,
+  CardMesh,
+  CoverflowThemeColors,
+  ThemeMode,
+  TransitionDirection,
+} from './types';
 
 // 导出供外部组件引用的选项接口与卡片类型
 export type { BookOpenTransitionOptions, CardMesh };
@@ -260,18 +266,23 @@ export class CoverflowScene {
   }
 
   /**
-   * 切换亮色/暗色主题，同步背景色与材质
+   * 切换亮色/暗色主题及色板配色，同步场景背景色与材质
    * @param themeMode 主题模式
+   * @param customColors 可选的主题背景色与塑料边缘色
    */
-  public setTheme(themeMode: ThemeMode): void {
+  public setTheme(themeMode: ThemeMode, customColors?: CoverflowThemeColors): void {
     this.currentThemeMode = themeMode;
     const isDark = themeMode === 'dark';
-    const targetBg = isDark ? this.bgColorDark : this.bgColorLight;
+    const targetBg = customColors?.background
+      ? new THREE.Color(customColors.background)
+      : isDark
+        ? this.bgColorDark.clone()
+        : this.bgColorLight.clone();
 
     if (this.scene) {
-      this.scene.background = targetBg.clone();
+      this.scene.background = targetBg;
     }
-    this.cardManager.setTheme(themeMode);
+    this.cardManager.setTheme(themeMode, customColors?.plasticEdge);
     this.bookTransitionManager.setTheme(themeMode, this.isNarrowLayout(), this.renderer);
     this.requestRender();
   }

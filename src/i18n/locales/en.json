@@ -25,6 +25,28 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "themeSystem": "System",
+    "lightThemePalette": "Light Theme Palette",
+    "darkThemePalette": "Dark Theme Palette",
+    "themeActiveBadge": "Active",
+    "themes": {
+      "light": {
+        "slateMist": "Slate Mist",
+        "warmPaper": "Warm Paper",
+        "celadonMist": "Celadon Mist",
+        "sakuraFilm": "Sakura Film",
+        "lavenderMist": "Lavender Mist",
+        "swissMono": "Swiss Mono"
+      },
+      "dark": {
+        "charcoal": "Charcoal",
+        "midnightOcean": "Midnight Ocean",
+        "cinemaAmber": "Cinema Amber",
+        "neonCrimson": "Neon Crimson",
+        "forestObsidian": "Forest Obsidian",
+        "nebulaViolet": "Nebula Violet",
+        "pureOled": "Pure OLED"
+      }
+    },
     "done": "Done",
     "tabGeneral": "General",
     "tabClips": "Clips",
@@ -42,7 +64,6 @@
     "coverflowLoopScroll": "Loop Scroll Covers",
     "coverflowLoopScrollDesc": "Slowly scroll covers in a continuous loop; pauses when hovering a cover",
     "sidebarTabs": "Sidebar Navigation",
-    "sidebarTabsDesc": "Drag the handle to reorder tabs and toggle switches to show or hide them",
     "resetDefault": "Reset",
     "dragToReorderTab": "Drag to reorder {{label}}",
     "toggleTabVisibility": "Toggle visibility of {{label}} in sidebar",

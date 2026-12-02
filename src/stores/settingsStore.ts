@@ -1,8 +1,19 @@
 import { create } from 'zustand';
-import { ThemeMode, SupportedLanguage, StartupPage, SidebarTabId } from '@/types/settings';
+import {
+  ThemeMode,
+  LightThemeId,
+  DarkThemeId,
+  SupportedLanguage,
+  StartupPage,
+  SidebarTabId,
+} from '@/types/settings';
 import {
   getStoredTheme,
   setStoredTheme,
+  getStoredLightTheme,
+  setStoredLightTheme,
+  getStoredDarkTheme,
+  setStoredDarkTheme,
   getStoredLanguage,
   setStoredLanguage,
   getStoredStartupPage,
@@ -18,12 +29,63 @@ import {
   normalizeHiddenSidebarTabs,
   resolveValidStartupPage,
 } from '@/utils/constants';
+import {
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
+  normalizeDarkThemeId,
+  normalizeLightThemeId,
+} from '@/utils/themes';
 import i18n from '@/i18n';
 
+const STORAGE_KEY_THEME = 'tik_clip_theme';
+const STORAGE_KEY_LIGHT_THEME = 'tik_clip_light_theme';
+const STORAGE_KEY_DARK_THEME = 'tik_clip_dark_theme';
 const STORAGE_KEY_SIDEBAR_TAB_ORDER = 'tik_clip_sidebar_tab_order';
 const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
+let hasThemeMutated = false;
+let hasLightThemeMutated = false;
+let hasDarkThemeMutated = false;
 let hasSidebarTabOrderMutated = false;
 let hasHiddenSidebarTabsMutated = false;
+
+// 从 localStorage 同步读取初始外观模式，避免启动闪烁
+const getInitialTheme = (): ThemeMode => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_THEME);
+    if (saved === 'light' || saved === 'dark' || saved === 'system') {
+      return saved;
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return 'system';
+};
+
+// 从 localStorage 同步读取初始浅色主题色 ID
+const getInitialLightTheme = (): LightThemeId => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_LIGHT_THEME);
+    if (saved) {
+      return normalizeLightThemeId(saved);
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return DEFAULT_LIGHT_THEME;
+};
+
+// 从 localStorage 同步读取初始深色主题色 ID
+const getInitialDarkTheme = (): DarkThemeId => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_DARK_THEME);
+    if (saved) {
+      return normalizeDarkThemeId(saved);
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return DEFAULT_DARK_THEME;
+};
 
 const getInitialThumbnailPreview = (): boolean => {
   try {
@@ -120,6 +182,8 @@ const initialStartupPage = resolveValidStartupPage(
 
 interface SettingsState {
   theme: ThemeMode;
+  lightTheme: LightThemeId;
+  darkTheme: DarkThemeId;
   language: SupportedLanguage;
   startupPage: StartupPage;
   sidebarTabOrder: SidebarTabId[];
@@ -132,6 +196,8 @@ interface SettingsState {
   clipsRandomVideoMode: boolean; //是否开启片段随机播放模式
 
   setTheme: (theme: ThemeMode) => void;
+  setLightTheme: (themeId: LightThemeId) => void;
+  setDarkTheme: (themeId: DarkThemeId) => void;
   setLanguage: (language: SupportedLanguage) => void;
   setStartupPage: (startupPage: StartupPage) => void;
   setSidebarTabOrder: (order: SidebarTabId[]) => void;
@@ -156,7 +222,9 @@ interface SettingsState {
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
-  theme: 'system',
+  theme: getInitialTheme(),
+  lightTheme: getInitialLightTheme(),
+  darkTheme: getInitialDarkTheme(),
   language: 'zh',
   startupPage: initialStartupPage,
   sidebarTabOrder: initialSidebarTabOrder,
@@ -169,8 +237,44 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   clipsRandomVideoMode: getInitialClipsRandomVideoMode(),
 
   setTheme: (theme) => {
+    hasThemeMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_THEME, theme);
+    } catch {
+      // 忽略存储错误
+    }
     set({ theme });
     setStoredTheme(theme).catch(console.error);
+  },
+  /**
+   * 设置浅色主题色并同步持久化至 localStorage 与 Dexie
+   * @param themeId 浅色主题 ID
+   */
+  setLightTheme: (themeId) => {
+    const normalized = normalizeLightThemeId(themeId);
+    hasLightThemeMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_LIGHT_THEME, normalized);
+    } catch {
+      // 忽略存储错误
+    }
+    set({ lightTheme: normalized });
+    setStoredLightTheme(normalized).catch(console.error);
+  },
+  /**
+   * 设置深色主题色并同步持久化至 localStorage 与 Dexie
+   * @param themeId 深色主题 ID
+   */
+  setDarkTheme: (themeId) => {
+    const normalized = normalizeDarkThemeId(themeId);
+    hasDarkThemeMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_DARK_THEME, normalized);
+    } catch {
+      // 忽略存储错误
+    }
+    set({ darkTheme: normalized });
+    setStoredDarkTheme(normalized).catch(console.error);
   },
   setLanguage: (language) => {
     set({ language });
@@ -346,8 +450,39 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }),
   initTheme: async () => {
     try {
-      const stored = await getStoredTheme();
-      set({ theme: stored });
+      const [storedTheme, storedLightTheme, storedDarkTheme] = await Promise.all([
+        getStoredTheme(),
+        getStoredLightTheme(),
+        getStoredDarkTheme(),
+      ]);
+      const updates: Partial<Pick<SettingsState, 'theme' | 'lightTheme' | 'darkTheme'>> = {};
+      if (!hasThemeMutated) {
+        updates.theme = storedTheme;
+        try {
+          localStorage.setItem(STORAGE_KEY_THEME, storedTheme);
+        } catch {
+          // 忽略存储错误
+        }
+      }
+      if (storedLightTheme && !hasLightThemeMutated) {
+        updates.lightTheme = storedLightTheme;
+        try {
+          localStorage.setItem(STORAGE_KEY_LIGHT_THEME, storedLightTheme);
+        } catch {
+          // 忽略存储错误
+        }
+      }
+      if (storedDarkTheme && !hasDarkThemeMutated) {
+        updates.darkTheme = storedDarkTheme;
+        try {
+          localStorage.setItem(STORAGE_KEY_DARK_THEME, storedDarkTheme);
+        } catch {
+          // 忽略存储错误
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        set(updates);
+      }
     } catch {
       // 忽略错误，使用回退值
     }

@@ -179,7 +179,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     },
     'all-watched': {
       icon: 'lucide:rotate-cw',
-      iconWrapperClass: 'bg-primary/10 text-primary',
+      iconWrapperClass: 'bg-accent/15 text-accent',
       defaultTitle: t('emptyState.allWatchedTitle'),
       defaultDescription: t('emptyState.allWatchedDesc'),
       defaultActionText: t('emptyState.refreshAndRewatch'),

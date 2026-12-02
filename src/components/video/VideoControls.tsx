@@ -146,9 +146,9 @@ export const VideoControls: React.FC<VideoControlsProps> = ({
           aria-label={isPlaying ? t('player.pause') : t('player.play')}
           title={isPlaying ? t('player.pause') : t('player.play')}
           className={cn(
-            'bg-foreground text-surface hover:bg-foreground/90 shadow-subtle',
+            'bg-accent text-accent-foreground hover:bg-accent-hover shadow-subtle',
             'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full @xl:size-9 @3xl:size-10',
-            'transition-[background-color,scale] duration-150 hover:scale-105 active:scale-95 motion-reduce:transition-colors'
+            'transition-[background-color,color,scale] duration-150 hover:scale-105 active:scale-95 motion-reduce:transition-colors'
           )}
         >
           <Icon
@@ -208,6 +208,7 @@ export const VideoControls: React.FC<VideoControlsProps> = ({
             title={showCountdown ? t('player.hideTimer') : t('player.showTimer')}
             icon={showCountdown ? 'lucide:timer' : 'lucide:timer-off'}
             isActive={showCountdown}
+            isHighlighted={showCountdown}
           />
         )}
 
@@ -271,6 +272,7 @@ export const VideoControls: React.FC<VideoControlsProps> = ({
                 title={showCountdown ? t('player.hideTimer') : t('player.showTimer')}
                 icon={showCountdown ? 'lucide:timer' : 'lucide:timer-off'}
                 isActive={showCountdown}
+                isHighlighted={showCountdown}
               />
             )}
 
@@ -294,7 +296,8 @@ export const VideoControls: React.FC<VideoControlsProps> = ({
             icon="lucide:ellipsis"
             aria-expanded={isMoreOpen}
             aria-haspopup="menu"
-            className={isMoreOpen ? 'bg-foreground/10 text-foreground' : undefined}
+            isHighlighted={isMoreOpen}
+            className={isMoreOpen ? 'bg-accent/15' : undefined}
           />
         </div>
       </div>
@@ -306,6 +309,8 @@ interface VideoControlButtonProps extends React.ButtonHTMLAttributes<HTMLButtonE
   icon?: string;
   iconClassName?: string;
   isActive?: boolean;
+  /** 是否以当前主题强调色高亮图标 */
+  isHighlighted?: boolean;
 }
 
 /**
@@ -316,6 +321,7 @@ export const VideoControlButton: React.FC<VideoControlButtonProps> = ({
   icon,
   iconClassName = 'size-4 @xl:size-4.5 @3xl:size-5',
   isActive = true,
+  isHighlighted = false,
   className,
   children,
   ...props
@@ -324,12 +330,14 @@ export const VideoControlButton: React.FC<VideoControlButtonProps> = ({
     <button
       type="button"
       className={cn(
-        'hover:bg-foreground/10 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full @xl:size-8 @3xl:size-9',
+        'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full @xl:size-8 @3xl:size-9',
         'transition-[color,background-color,scale] duration-150 active:scale-92 motion-reduce:transition-colors',
         'disabled:pointer-events-none disabled:opacity-30',
-        isActive
-          ? 'text-foreground/78 hover:text-foreground'
-          : 'text-foreground/38 hover:text-foreground/70',
+        isHighlighted
+          ? 'text-accent hover:bg-accent/15 hover:text-accent'
+          : isActive
+            ? 'text-foreground/78 hover:bg-foreground/10 hover:text-foreground'
+            : 'text-foreground/38 hover:bg-foreground/10 hover:text-foreground/70',
         className
       )}
       {...props}

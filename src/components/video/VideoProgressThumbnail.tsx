@@ -360,7 +360,7 @@ export const VideoProgressThumbnail: React.FC<VideoProgressThumbnailProps> = ({
           />
         ) : (
           <div className="bg-surface-hover/70 flex h-full w-full items-center justify-center">
-            <div className="border-foreground/20 border-t-foreground/70 size-4 animate-spin rounded-full border-2 motion-reduce:animate-none" />
+            <div className="border-foreground/20 border-t-accent size-4 animate-spin rounded-full border-2 motion-reduce:animate-none" />
           </div>
         )}
 

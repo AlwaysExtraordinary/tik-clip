@@ -205,7 +205,7 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
             >
               {/* 已填充音量柱 (无过渡延迟，绝对与圆点同步) */}
               <div
-                className="bg-foreground/90 group-hover/track:bg-foreground absolute inset-x-0 bottom-0 rounded-full transition-colors duration-150"
+                className="bg-accent group-hover/track:bg-accent-hover absolute inset-x-0 bottom-0 rounded-full transition-colors duration-150"
                 style={{ height: `${activeVol * 100}%` }}
               />
             </div>
@@ -213,11 +213,11 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
             {/* 滑块圆点 (中心严格位于 activeVol * 100% 处，从底到顶不出界) */}
             <div
               className={cn(
-                'bg-foreground pointer-events-none absolute size-3.5 translate-y-1/2 rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.28)]',
+                'bg-accent pointer-events-none absolute size-3.5 translate-y-1/2 rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.28)]',
                 'transition-[scale,box-shadow] duration-150 ease-out motion-reduce:transition-none',
                 isDragging
-                  ? 'ring-foreground/22 scale-115 ring-4'
-                  : 'ring-surface/85 ring-2 group-hover/track:scale-105'
+                  ? 'ring-accent/30 scale-115 ring-4'
+                  : 'ring-surface/90 ring-2 group-hover/track:scale-105'
               )}
               style={{
                 bottom: `${activeVol * 100}%`,

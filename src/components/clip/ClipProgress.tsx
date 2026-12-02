@@ -57,7 +57,7 @@ export const ClipProgress: React.FC<ClipProgressProps> = ({ currentTime, startTi
           trackWidth
         )}
       >
-        <div className="bg-foreground/90 h-full rounded-full" style={{ width: `${percentage}%` }} />
+        <div className="bg-accent h-full rounded-full" style={{ width: `${percentage}%` }} />
       </div>
 
       {/* 剩余时间文本 */}

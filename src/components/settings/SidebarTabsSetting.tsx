@@ -71,11 +71,8 @@ export const SidebarTabsSetting: React.FC = () => {
   return (
     <div className="space-y-2.5">
       {/* 标题与重置操作 */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <label className="text-sm font-medium text-foreground">{t('settings.sidebarTabs')}</label>
-          <span className="text-xs text-foreground-muted">{t('settings.sidebarTabsDesc')}</span>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <label className="text-sm font-medium text-foreground">{t('settings.sidebarTabs')}</label>
         {isModified && (
           <button
             type="button"

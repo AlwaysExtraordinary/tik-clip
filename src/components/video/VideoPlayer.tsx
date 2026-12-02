@@ -1192,10 +1192,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {isFastForwarding && (
         <div
           className="pointer-events-none absolute top-6 left-1/2 z-30 flex -translate-x-1/2 select-none items-center 
-            gap-1.5 rounded-full border border-white/15 bg-black/70 px-4 py-1.5 text-xs font-medium text-white 
-            shadow-xl backdrop-blur-md @xl:text-sm"
+            gap-1.5 rounded-full border border-border/60 bg-surface/88 px-4 py-1.5 text-xs font-medium text-foreground 
+            shadow-floating ring-1 ring-inset ring-foreground/[0.06] backdrop-blur-md @xl:text-sm"
         >
-          <Icon icon="lucide:fast-forward" className="text-primary size-4 animate-pulse" />
+          <Icon icon="lucide:fast-forward" className="text-accent size-4 animate-pulse" />
           <span>{t('player.xTimes', { x: FAST_FORWARD_RATE }) + t('player.fastForwarding')}</span>
         </div>
       )}
