@@ -27,6 +27,7 @@ import crop from '@iconify-icons/lucide/crop';
 import rectangleHorizontal from '@iconify-icons/lucide/rectangle-horizontal';
 import timer from '@iconify-icons/lucide/timer';
 import timerOff from '@iconify-icons/lucide/timer-off';
+import clock from '@iconify-icons/lucide/clock';
 import volume from '@iconify-icons/lucide/volume';
 import volume1 from '@iconify-icons/lucide/volume-1';
 import volume2 from '@iconify-icons/lucide/volume-2';
@@ -54,6 +55,7 @@ import check from '@iconify-icons/lucide/check';
 import arrowLeft from '@iconify-icons/lucide/arrow-left';
 import unlock from '@iconify-icons/lucide/unlock';
 import info from '@iconify-icons/lucide/info';
+import fileText from '@iconify-icons/lucide/file-text';
 import user from '@iconify-icons/lucide/user';
 import arrowUpDown from '@iconify-icons/lucide/arrow-up-down';
 import link from '@iconify-icons/lucide/link';
@@ -117,6 +119,7 @@ export function setupIcons(): void {
     'lucide:rectangle-horizontal': rectangleHorizontal,
     'lucide:timer': timer,
     'lucide:timer-off': timerOff,
+    'lucide:clock': clock,
     'lucide:volume': volume,
     'lucide:volume-1': volume1,
     'lucide:volume-2': volume2,
@@ -143,6 +146,7 @@ export function setupIcons(): void {
     'lucide:arrow-left': arrowLeft,
     'lucide:unlock': unlock,
     'lucide:info': info,
+    'lucide:file-text': fileText,
     'lucide:user': user,
     'lucide:arrow-up-down': arrowUpDown,
     'lucide:link': link,

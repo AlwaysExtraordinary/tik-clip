@@ -19,13 +19,6 @@ export type UpdateStatus =
   | 'ready'
   | 'error';
 
-interface GitHubLatestRelease {
-  tag_name?: string;
-  body?: string;
-  html_url?: string;
-  published_at?: string;
-}
-
 // 模块级持有 Tauri 原生 Update 资源句柄，避免存入 Zustand 响应式状态引发资源泄漏
 let pendingUpdate: Update | null = null;
 
@@ -41,34 +34,6 @@ async function releasePendingUpdate(): Promise<void> {
   } catch {
     // 忽略重复释放错误
   }
-}
-
-/**
- * 比较两个语义化版本号的大小 (忽略前导 v 与预发布后缀)
- * @param a 目标版本号
- * @param b 基准版本号
- * @returns 1 表示 a > b，-1 表示 a < b，0 表示相等
- */
-export function compareSemver(a: string, b: string): number {
-  const parse = (ver: string) =>
-    ver
-      .trim()
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((n) => parseInt(n, 10) || 0);
-
-  const pa = parse(a);
-  const pb = parse(b);
-  const len = Math.max(pa.length, pb.length, 3);
-
-  for (let i = 0; i < len; i++) {
-    const na = pa[i] ?? 0;
-    const nb = pb[i] ?? 0;
-    if (na > nb) return 1;
-    if (na < nb) return -1;
-  }
-  return 0;
 }
 
 /**
@@ -129,7 +94,6 @@ interface UpdaterState {
   availableVersion: string | null;
   releaseNotes: string | null;
   releaseDate: string | null;
-  releaseUrl: string;
   downloadedBytes: number;
   totalBytes: number | null;
   errorMessage: string | null;
@@ -149,7 +113,6 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
   availableVersion: null,
   releaseNotes: null,
   releaseDate: null,
-  releaseUrl: GITHUB_RELEASES_URL,
   downloadedBytes: 0,
   totalBytes: null,
   errorMessage: null,
@@ -179,8 +142,10 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
    * @param options.silent 静默检查模式下不展示检查中状态与网络错误
    */
   checkForUpdates: async (options) => {
+    if (!isTauri()) return;
+
     const silent = options?.silent ?? false;
-    const { status, currentVersion } = get();
+    const { status } = get();
 
     // 正在检查、下载或安装中不重复触发
     if (status === 'checking' || status === 'downloading' || status === 'installing') {
@@ -189,48 +154,6 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
 
     // 静默检查时若已发现更新或等待重启，保留当前提示状态
     if (silent && (status === 'available' || status === 'ready')) {
-      return;
-    }
-
-    if (!isTauri()) {
-      // Web 端不执行启动静默检查，仅响应用户主动检查
-      if (silent) return;
-
-      set({ status: 'checking', errorMessage: null });
-      try {
-        const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-          headers: { Accept: 'application/vnd.github+json' },
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as GitHubLatestRelease;
-        const rawTag = data.tag_name ?? '';
-        const cleanVersion = rawTag.replace(/^v/i, '');
-        if (cleanVersion && compareSemver(cleanVersion, currentVersion) > 0) {
-          set({
-            status: 'available',
-            availableVersion: cleanVersion,
-            releaseNotes: data.body?.trim() || null,
-            releaseDate: data.published_at ?? null,
-            releaseUrl: data.html_url || GITHUB_RELEASES_URL,
-            errorMessage: null,
-          });
-        } else {
-          set({
-            status: 'up-to-date',
-            availableVersion: null,
-            releaseNotes: null,
-            releaseDate: null,
-            errorMessage: null,
-          });
-        }
-      } catch (err) {
-        set({
-          status: 'error',
-          errorMessage: extractErrorMessage(err),
-        });
-      }
       return;
     }
 
@@ -249,7 +172,6 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
           availableVersion: update.version,
           releaseNotes: update.body?.trim() || null,
           releaseDate: update.date ?? null,
-          releaseUrl: GITHUB_RELEASES_URL,
           errorMessage: null,
         });
       } else {

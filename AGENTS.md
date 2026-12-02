@@ -19,7 +19,7 @@ src/
 ├── app/                  # 应用入口与路由配置 (App.tsx, router.tsx)
 ├── pages/                # 核心页面 (ClipsPage 沉浸式流, VideosPage 视频库, VideoDetailPage 播放与切片, CoverflowPage 3D封面流)
 ├── components/           # UI 组件
-│   ├── video/            # 视频播放器 (VideoPlayer)、控制器、进度条、悬停缩略图预览与 3D 卡片翻转封面预览 (CoverFlipPreview)
+│   ├── video/            # 视频播放器 (VideoPlayer)、控制器、进度条、悬停缩略图预览与 3D 卡片翻转封面/影片信息预览 (CoverFlipPreview, CoverFlipCardBack)
 │   ├── clip/             # 片段 Feed 流容器 (ClipFeedContainer)、表单、列表与标签面板
 │   ├── coverflow/        # 3D 封面流组件 (CoverflowCanvas, CoverflowNavbar, MovieInfoPanel, ControlButtons)
 │   │   └── three/        # 3D 引擎内核 (coverflowScene 调度器, cardManager 卡片池, bookTransitionManager 动画过渡, bookCanvasGenerators 贴图生成, coverThemePalette 封面主题色提取与深浅适配)
@@ -78,7 +78,7 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
    - 标签顺序与隐藏列表分别同步持久化至 `localStorage` 与 Dexie (`settings` 表 `sidebarTabOrder`、`hiddenSidebarTabs` 键)。
    - 通用设置中的启动页选项仅展示当前可见的标签页并随排序同步更新；隐藏当前启动页或当前所在顶层页面时，自动回退/跳转至首个可见标签页。
 9. **设置「关于」与应用内自动更新**：
-   - 设置弹窗关于标签页（`AboutSettings`），展示应用 Logo、名称、当前版本号与手动检查更新入口（同时提供 GitHub 仓库与 Release 兜底跳转）。
+   - 设置弹窗关于标签页（`AboutSettings`），展示应用 Logo、名称、当前版本号与 GitHub 仓库入口；桌面端额外提供手动检查更新入口与 Release 兜底跳转（Web 端隐藏检查更新选项）。
    - 桌面端基于 `tauri-plugin-updater` + `tauri-plugin-process` 接入 GitHub Releases `latest.json`（由 `.github/workflows/release.yml` 与 `tauri.conf.json` 的 `createUpdaterArtifacts` 自动构建签名并发布）。
    - 应用启动后通过 `useAutoUpdateCheck` 延迟 3 秒静默检查更新（之后每 4 小时定期复查）；检测到新版本时在桌面端 `TitleBar` 右上角显示更新按钮，点击打开 `UpdateModal` 查看更新说明并在应用内完成下载、安装与重启。
 

@@ -86,7 +86,11 @@
     "sortByName": "默认排序",
     "sortByClipCount": "片段数量排序",
     "noFilteredVideos": "未找到符合筛选条件的视频",
-    "searchPlaceholder": "搜索"
+    "searchPlaceholder": "搜索",
+    "flipToInfo": "翻转查看影片信息",
+    "flipToCover": "翻转查看封面",
+    "noMetadata": "暂无更多影片信息",
+    "duration": "时长"
   },
   "videoDetail": {
     "videoNotFound": "未找到该视频",
@@ -222,6 +226,7 @@
   },
   "common": {
     "back": "返回",
+    "close": "关闭",
     "cancel": "取消",
     "confirm": "确定",
     "delete": "删除",

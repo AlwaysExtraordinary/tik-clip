@@ -13,6 +13,7 @@ import { isTauri } from '@/services/fileSystem';
 
 export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
+  const isDesktop = isTauri();
   const isClipsPage = Boolean(useMatch('/clips'));
   const { setIsSettingsOpen, sidebarTabOrder, hiddenSidebarTabs } = useSettingsStore();
   const { isOpen, isMobile, closeSidebar } = useSidebarStore();
@@ -63,7 +64,7 @@ export const Sidebar: React.FC = () => {
         // 移动端样式：悬浮抽屉
         isMobile && [
           'fixed inset-y-0 left-0 z-70 w-44 py-6 px-3.5 border-r border-border/40 backdrop-blur-md',
-          isTauri() ? 'pt-14' : '',
+          isDesktop ? 'pt-14' : '',
           isOpen ? 'translate-x-0 shadow-floating' : '-translate-x-full pointer-events-none',
         ],
         // 桌面端样式：常规 flex 侧边栏与折叠过渡
@@ -127,8 +128,25 @@ export const Sidebar: React.FC = () => {
         </nav>
       </div>
 
-      {/* 底部设置按钮 */}
-      <div className="flex justify-center items-center w-full">
+      {/* 底部操作按钮 */}
+      <div className="flex justify-center gap-2 items-center w-full">
+        {/* Web 端无标题栏，保留底部收起侧边栏按钮 */}
+        {!isDesktop && (
+          <button
+            type="button"
+            onClick={closeSidebar}
+            aria-label={t('nav.collapseSidebar')}
+            aria-expanded={isOpen}
+            aria-controls="app-sidebar"
+            title={t('nav.collapseSidebar')}
+            className="w-10 h-10 rounded-full flex items-center justify-center text-foreground-muted 
+            hover:text-foreground bg-surface/60 hover:bg-surface-hover active:bg-surface-active transition-all 
+            duration-150 shadow-subtle cursor-pointer"
+          >
+            <Icon icon="lucide:panel-left-close" className="w-5 h-5" aria-hidden="true" />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={handleSettingsClick}

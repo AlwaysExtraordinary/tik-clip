@@ -86,7 +86,11 @@
     "sortByName": "デフォルト順",
     "sortByClipCount": "クリップ数順",
     "noFilteredVideos": "条件に一致する動画がありません",
-    "searchPlaceholder": "検索"
+    "searchPlaceholder": "検索",
+    "flipToInfo": "裏返して動画情報を見る",
+    "flipToCover": "裏返してカバーを見る",
+    "noMetadata": "詳細情報はまだありません",
+    "duration": "再生時間"
   },
   "videoDetail": {
     "videoNotFound": "動画が見つかりません",
@@ -222,6 +226,7 @@
   },
   "common": {
     "back": "戻る",
+    "close": "閉じる",
     "cancel": "キャンセル",
     "confirm": "確認",
     "delete": "削除",

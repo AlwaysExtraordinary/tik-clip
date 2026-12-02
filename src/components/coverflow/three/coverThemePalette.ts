@@ -54,14 +54,46 @@ export interface BookThemePalette {
   discShadow: typeof BOOK_COLOR_CONFIG.discShadow;
 }
 
-// 采样离屏画布边长与色相分桶数（32x32 采样兼顾色准与毫秒级零卡顿）
+/** 封面采样区域模式（full = 整图采样，front-right = 仅采样宽幅封套右半正页） */
+export type CoverSampleRegion = 'full' | 'front-right';
+
+/** 视频封面翻转卡片背面动态配色板 */
+export interface CoverCardBackPalette {
+  bgBase: string;
+  bgDeep: string;
+  bgGlow: string;
+  surface: string;
+  surfaceHover: string;
+  border: string;
+  borderFaint: string;
+  textPrimary: string;
+  textSecondary: string;
+  textBody: string;
+  textMuted: string;
+  accent: string;
+  accentSoft: string;
+  accentBorder: string;
+  ctaBg: string;
+  ctaBgHover: string;
+  ctaText: string;
+  iconBtnBg: string;
+  iconBtnBgHover: string;
+}
+
+// 采样离屏画布边长、色相分桶数与宽幅封套裁切参数（32x32 采样兼顾色准与毫秒级零卡顿）
 const SAMPLE_SIZE = 32;
 const HUE_BUCKET_COUNT = 24;
+const SPREAD_ASPECT_THRESHOLD = 1.25;
+const COVER_SPINE_WIDTH_RATIO = 41 / 800;
 
-// 模块级复用离屏采样画布与 WeakMap 提取缓存（同一张封面仅提取一次）
+// 模块级复用离屏采样画布与 WeakMap 提取缓存（同一张封面按采样区域各自仅提取一次）
 let sharedSampleCanvas: HTMLCanvasElement | null = null;
 let sharedSampleCtx: CanvasRenderingContext2D | null = null;
-const profileCache = new WeakMap<HTMLCanvasElement | HTMLImageElement, CoverColorProfile>();
+const profileCacheFull = new WeakMap<HTMLCanvasElement | HTMLImageElement, CoverColorProfile>();
+const profileCacheFrontRight = new WeakMap<
+  HTMLCanvasElement | HTMLImageElement,
+  CoverColorProfile
+>();
 
 // 数值范围钳制工具
 function clampNumber(value: number, min: number, max: number): number {
@@ -166,19 +198,22 @@ function createNeutralProfile(warmthBias: number = 0): CoverColorProfile {
 }
 
 /**
- * 从封面正面图像中提取主题色画像（主色与点缀色）
- * 结果基于源图像引用弱引用缓存，同封面重复调用零计算开销
- * @param frontImage 正面封面图像元素或离屏 Canvas
+ * 从封面图像中提取主题色画像（主色与点缀色）
+ * 结果基于源图像引用弱引用缓存，同封面同采样模式重复调用零计算开销
+ * @param frontImage 封面图像元素或离屏 Canvas
+ * @param sampleRegion 采样区域：full 为整图采样，front-right 为宽幅封套右半正页采样
  * @returns 提取后的封面色彩画像
  */
 export function extractCoverColorProfile(
-  frontImage?: HTMLCanvasElement | HTMLImageElement
+  frontImage?: HTMLCanvasElement | HTMLImageElement,
+  sampleRegion: CoverSampleRegion = 'full'
 ): CoverColorProfile {
   if (!frontImage) {
     return createNeutralProfile(0);
   }
 
-  const cached = profileCache.get(frontImage);
+  const cache = sampleRegion === 'front-right' ? profileCacheFrontRight : profileCacheFull;
+  const cached = cache.get(frontImage);
   if (cached) {
     return cached;
   }
@@ -191,11 +226,32 @@ export function extractCoverColorProfile(
   let data: Uint8ClampedArray;
   try {
     ctx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-    ctx.drawImage(frontImage, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    const srcW =
+      frontImage instanceof HTMLImageElement
+        ? frontImage.naturalWidth || frontImage.width
+        : frontImage.width;
+    const srcH =
+      frontImage instanceof HTMLImageElement
+        ? frontImage.naturalHeight || frontImage.height
+        : frontImage.height;
+
+    if (
+      sampleRegion === 'front-right' &&
+      srcW > 0 &&
+      srcH > 0 &&
+      srcW / srcH > SPREAD_ASPECT_THRESHOLD
+    ) {
+      // 单页封面模式下仅采样宽幅封套右半正页区域，与实际展示画面主色保持一致
+      const frontWidth = srcW * ((1 - COVER_SPINE_WIDTH_RATIO) / 2);
+      const sourceX = Math.max(0, srcW - frontWidth);
+      ctx.drawImage(frontImage, sourceX, 0, frontWidth, srcH, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    } else {
+      ctx.drawImage(frontImage, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    }
     data = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
   } catch {
     const fallback = createNeutralProfile(0);
-    profileCache.set(frontImage, fallback);
+    cache.set(frontImage, fallback);
     return fallback;
   }
 
@@ -262,7 +318,7 @@ export function extractCoverColorProfile(
   const chromaticRatio = totalWeight > 0 ? chromaticWeight / totalWeight : 0;
   if (chromaticRatio < 0.06) {
     const neutral = createNeutralProfile(totalWeight > 0 ? warmthSum / totalWeight : 0);
-    profileCache.set(frontImage, neutral);
+    cache.set(frontImage, neutral);
     return neutral;
   }
 
@@ -277,7 +333,7 @@ export function extractCoverColorProfile(
 
   if (rankedBuckets.length === 0) {
     const neutral = createNeutralProfile(totalWeight > 0 ? warmthSum / totalWeight : 0);
-    profileCache.set(frontImage, neutral);
+    cache.set(frontImage, neutral);
     return neutral;
   }
 
@@ -300,7 +356,7 @@ export function extractCoverColorProfile(
     accent,
     isNeutral: false,
   };
-  profileCache.set(frontImage, profile);
+  cache.set(frontImage, profile);
   return profile;
 }
 
@@ -428,5 +484,114 @@ export function createBookThemePalette(
     discFallbackStart: formatHsl(h, clampNumber(bgSat + 4, 12, 28), 80),
     discFallbackEnd: formatHsl(h, clampNumber(bgSat + 6, 14, 30), 66),
     discShadow: BOOK_COLOR_CONFIG.discShadow,
+  };
+}
+
+/**
+ * 计算浅色模式下主操作按钮的目标明度（按色相人眼感知亮度动态校准）
+ * 黄/绿/青色系适度压低明度以确保白字高对比度，蓝/紫色系适度提亮避免塌缩为深灰黑
+ * @param hue 色相角 (0~360)
+ */
+function getLightCtaLightness(hue: number): number {
+  const h = normalizeHue(hue);
+  if (h >= 35 && h <= 195) {
+    const proximity = 1 - Math.abs(h - 105) / 90;
+    return clampNumber(38.5 - 4.5 * clampNumber(proximity, 0, 1), 34, 39);
+  }
+  if (h >= 210 && h <= 290) {
+    const proximity = 1 - Math.abs(h - 248) / 42;
+    return clampNumber(46 + 4.5 * clampNumber(proximity, 0, 1), 45, 50.5);
+  }
+  return 44;
+}
+
+/**
+ * 基于封面色彩画像与当前深浅主题模式生成翻转预览卡片背面的语义配色板
+ * 深色模式下进一步压低底色明度以呈现深邃沉静的暗调层次，浅色模式下呈现清润高可读的封面主色纸感
+ * @param profile 封面色彩画像（为空时回退至默认中性配色）
+ * @param isDark 是否为深色主题
+ */
+export function createCoverCardBackPalette(
+  profile: CoverColorProfile | null | undefined,
+  isDark: boolean
+): CoverCardBackPalette {
+  const effectiveProfile = profile ?? createNeutralProfile(0);
+  const h = effectiveProfile.primary.h;
+  const ah = effectiveProfile.accent.h;
+  const primarySat = effectiveProfile.isNeutral ? 10 : effectiveProfile.primary.s;
+  const accentSat = effectiveProfile.isNeutral ? 14 : effectiveProfile.accent.s;
+  const hueOffset = getPerceptualHueOffset(h);
+  const accentHueOffset = getPerceptualHueOffset(ah);
+
+  if (isDark) {
+    // 深色模式：底色明度压低至 7.5%~10.5%（底部进一步下探至 ~6%），呈现深邃沉稳的封面主题暗色
+    const bgSat = effectiveProfile.isNeutral ? 10 : clampNumber(primarySat * 0.46, 18, 40);
+    const bgL = clampNumber(9.2 + hueOffset * 0.85, 7.6, 10.8);
+    const bgDeepL = clampNumber(bgL - 2.6, 5.2, 8.2);
+    const accSat = effectiveProfile.isNeutral ? 16 : clampNumber(accentSat * 0.78, 38, 72);
+    const accL = clampNumber(70 + accentHueOffset * 1.4, 65, 76);
+    const ctaSat = effectiveProfile.isNeutral ? 14 : clampNumber(accentSat * 0.76, 38, 70);
+    const ctaL = effectiveProfile.isNeutral
+      ? 90
+      : clampNumber(72 + accentHueOffset * 1.6, 67, 78);
+
+    return {
+      bgBase: formatHsl(h, bgSat, bgL),
+      bgDeep: formatHsl(h, clampNumber(bgSat + 4, 12, 44), bgDeepL),
+      bgGlow: formatHsla(ah, accSat, 52, 0.14),
+      surface: formatHsla(h, clampNumber(bgSat * 0.85, 10, 34), 84, 0.08),
+      surfaceHover: formatHsla(h, clampNumber(bgSat * 0.85, 10, 34), 88, 0.14),
+      border: formatHsla(h, clampNumber(bgSat * 0.9, 12, 36), 80, 0.16),
+      borderFaint: formatHsla(h, clampNumber(bgSat * 0.8, 10, 30), 78, 0.09),
+      textPrimary: formatHsl(h, effectiveProfile.isNeutral ? 8 : 16, 95),
+      textSecondary: formatHsl(h, effectiveProfile.isNeutral ? 10 : 20, 72),
+      textBody: formatHsla(h, effectiveProfile.isNeutral ? 8 : 14, 91, 0.85),
+      textMuted: formatHsla(h, effectiveProfile.isNeutral ? 8 : 16, 76, 0.66),
+      accent: formatHsl(ah, accSat, accL),
+      accentSoft: formatHsla(ah, accSat, 58, 0.17),
+      accentBorder: formatHsla(ah, accSat, accL, 0.3),
+      ctaBg: formatHsl(effectiveProfile.isNeutral ? h : ah, ctaSat, ctaL),
+      ctaBgHover: formatHsl(
+        effectiveProfile.isNeutral ? h : ah,
+        ctaSat,
+        clampNumber(ctaL + 5, 72, 95)
+      ),
+      ctaText: formatHsl(h, effectiveProfile.isNeutral ? 12 : 26, 9),
+      iconBtnBg: formatHsla(h, clampNumber(bgSat * 0.85, 10, 34), 88, 0.11),
+      iconBtnBgHover: formatHsla(h, clampNumber(bgSat * 0.85, 10, 34), 92, 0.2),
+    };
+  }
+
+  // 浅色模式：以封面主色生成温润清透的微着色底色，主按钮提取封面鲜明主题色并按色相校准明度
+  const bgSat = effectiveProfile.isNeutral ? 10 : clampNumber(primarySat * 0.36, 15, 32);
+  const bgL = clampNumber(92.2 + hueOffset * 0.5, 90.2, 93.8);
+  const bgDeepL = clampNumber(bgL - 4.4, 86.0, 89.6);
+  const accSat = effectiveProfile.isNeutral ? 18 : clampNumber(accentSat * 0.78, 42, 72);
+  const accL = clampNumber(37 + accentHueOffset * 2.4, 31, 44);
+  const ctaHue = effectiveProfile.isNeutral ? h : ah;
+  const ctaSat = effectiveProfile.isNeutral ? 16 : clampNumber(accentSat * 0.84, 52, 76);
+  const ctaL = effectiveProfile.isNeutral ? 28 : getLightCtaLightness(ctaHue);
+  const tintedNeutralSat = effectiveProfile.isNeutral ? 12 : clampNumber(bgSat + 14, 18, 46);
+
+  return {
+    bgBase: formatHsl(h, bgSat, bgL),
+    bgDeep: formatHsl(h, clampNumber(bgSat + 4, 12, 36), bgDeepL),
+    bgGlow: formatHsla(ah, accSat, 62, 0.14),
+    surface: formatHsla(h, tintedNeutralSat, 26, 0.075),
+    surfaceHover: formatHsla(h, tintedNeutralSat, 26, 0.135),
+    border: formatHsla(h, clampNumber(bgSat + 10, 12, 38), 22, 0.16),
+    borderFaint: formatHsla(h, clampNumber(bgSat + 6, 10, 32), 24, 0.1),
+    textPrimary: formatHsl(h, effectiveProfile.isNeutral ? 12 : 28, 13),
+    textSecondary: formatHsl(h, effectiveProfile.isNeutral ? 12 : 22, 34),
+    textBody: formatHsla(h, effectiveProfile.isNeutral ? 12 : 22, 16, 0.86),
+    textMuted: formatHsla(h, effectiveProfile.isNeutral ? 10 : 18, 30, 0.72),
+    accent: formatHsl(ah, accSat, accL),
+    accentSoft: formatHsla(ah, accSat, 46, 0.13),
+    accentBorder: formatHsla(ah, accSat, accL, 0.28),
+    ctaBg: formatHsl(ctaHue, ctaSat, ctaL),
+    ctaBgHover: formatHsl(ctaHue, clampNumber(ctaSat + 4, 16, 82), clampNumber(ctaL - 5, 22, 46)),
+    ctaText: '#ffffff',
+    iconBtnBg: formatHsla(h, tintedNeutralSat, 26, 0.085),
+    iconBtnBgHover: formatHsla(h, tintedNeutralSat, 26, 0.16),
   };
 }

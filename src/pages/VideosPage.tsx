@@ -250,6 +250,38 @@ export const VideosPage: React.FC = () => {
     setCoverFlipSource(null);
   }, []);
 
+  // 从实时视频列表中解析当前预览视频，确保编辑元数据后卡片背面立即刷新且不重启展开动画
+  const activePreviewVideo = useMemo(() => {
+    if (!coverFlipSource) return null;
+    return videos.find((v) => v.id === coverFlipSource.video.id) ?? coverFlipSource.video;
+  }, [coverFlipSource, videos]);
+
+  // 在系统文件管理器中打开指定视频目录（仅桌面端可用）
+  const handleRevealVideoInExplorer = useCallback(
+    (targetVideo: Video) => {
+      const dirPath = activeDirectory?.path;
+      if (!dirPath) return;
+      const sep = dirPath.includes('\\') ? '\\' : '/';
+      const fullPath = `${dirPath.replace(/[\\/]+$/, '')}${sep}${targetVideo.folderName}`;
+      openPathInOs(fullPath);
+    },
+    [activeDirectory]
+  );
+
+  // 从封面翻转卡片背面直接跳转至视频详情播放页
+  const handlePlayFromCoverPreview = useCallback(
+    (targetVideo: Video) => {
+      setCoverFlipSource(null);
+      navigate(`/videos/${targetVideo.id}`);
+    },
+    [navigate]
+  );
+
+  // 从封面翻转卡片背面打开视频详细信息编辑弹窗
+  const handleEditFromCoverPreview = useCallback((targetVideo: Video) => {
+    setDetailsModalVideo(targetVideo);
+  }, []);
+
   // 隐藏视频
   const handleDeleteVideo = async (video: Video) => {
     // 从列表中隐藏/删除
@@ -502,7 +534,15 @@ export const VideosPage: React.FC = () => {
       </div>
 
       {/* 封面 3D 卡片翻转放大预览层 */}
-      <CoverFlipPreview source={coverFlipSource} onClosed={handleCoverPreviewClosed} />
+      <CoverFlipPreview
+        source={coverFlipSource}
+        video={activePreviewVideo}
+        onClosed={handleCoverPreviewClosed}
+        onPlayVideo={handlePlayFromCoverPreview}
+        onEditVideo={handleEditFromCoverPreview}
+        onRevealVideo={isTauri() && activeDirectory?.path ? handleRevealVideoInExplorer : undefined}
+        isSuspended={Boolean(detailsModalVideo)}
+      />
 
       {/* 隐藏视频确认弹窗 */}
       <ConfirmModal
