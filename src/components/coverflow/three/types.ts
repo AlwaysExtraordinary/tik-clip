@@ -41,5 +41,11 @@ export interface BookOpenTransitionOptions {
 /** 主题模式 */
 export type ThemeMode = 'dark' | 'light';
 
+/** 主题自定义渲染色（用于同步场景背景色与 3D 盒体塑料边缘色） */
+export interface CoverflowThemeColors {
+  background?: string;
+  plasticEdge?: string;
+}
+
 /** 详情模式切卡过渡方向 (用于驱动进入与退出切入动画) */
 export type TransitionDirection = 'next' | 'prev' | null;

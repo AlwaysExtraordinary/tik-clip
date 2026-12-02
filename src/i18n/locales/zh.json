@@ -24,7 +24,29 @@
     "theme": "主题",
     "themeLight": "浅色",
     "themeDark": "深色",
-    "themeSystem": "跟随系统",
+    "themeSystem": "系统",
+    "lightThemePalette": "浅色主题色",
+    "darkThemePalette": "深色主题色",
+    "themeActiveBadge": "当前生效",
+    "themes": {
+      "light": {
+        "slateMist": "冷灰石板",
+        "warmPaper": "暖纸焦糖",
+        "celadonMist": "青瓷森语",
+        "sakuraFilm": "樱雾绯红",
+        "lavenderMist": "烟紫鸢尾",
+        "swissMono": "极昼纯白"
+      },
+      "dark": {
+        "charcoal": "沉稳炭灰",
+        "midnightOcean": "午夜深海",
+        "cinemaAmber": "黑金影院",
+        "neonCrimson": "暗夜霓虹",
+        "forestObsidian": "幽林暗翠",
+        "nebulaViolet": "星云紫夜",
+        "pureOled": "纯粹曜黑"
+      }
+    },
     "done": "完成",
     "tabGeneral": "通用",
     "tabClips": "片段",
@@ -42,7 +64,6 @@
     "coverflowLoopScroll": "循环滚动封面",
     "coverflowLoopScrollDesc": "开启后封面流中的封面缓慢循环滚动，鼠标悬浮时停止",
     "sidebarTabs": "侧边栏导航",
-    "sidebarTabsDesc": "拖动左侧手柄调整顺序，切换开关控制显示与隐藏",
     "resetDefault": "恢复默认",
     "dragToReorderTab": "拖动调整「{{label}}」的排序",
     "toggleTabVisibility": "切换「{{label}}」在侧边栏的显示状态",

@@ -5,13 +5,14 @@
 
 import React from 'react';
 import { Icon } from '@iconify/react';
-import { Button, Select, ListBox, Surface } from '@heroui/react';
+import { Button, Select, ListBox, Surface, Tabs } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useDirectory } from '@/hooks/useDirectory';
 import { ThemeMode, SupportedLanguage, StartupPage } from '@/types/settings';
 import { getVisibleSidebarTabs, SIDEBAR_TAB_MAP } from '@/utils/constants';
 import { SidebarTabsSetting } from './SidebarTabsSetting';
+import { ThemePaletteSetting } from './ThemePaletteSetting';
 
 interface SelectOption<T extends string> {
   id: T;
@@ -197,7 +198,7 @@ export const GeneralSettings: React.FC = () => {
         )}
       </Surface>
 
-      {/* 启动页、语言与主题卡片 */}
+      {/* 启动页与语言卡片 */}
       <Surface
         variant="secondary"
         className="rounded-2xl border border-border/70 divide-y divide-border/50"
@@ -216,13 +217,41 @@ export const GeneralSettings: React.FC = () => {
           triggerIcon="lucide:languages"
           onChange={setLanguage}
         />
+      </Surface>
 
-        <SettingSelectRow
-          label={t('settings.theme')}
-          value={theme}
-          options={themes}
-          onChange={setTheme}
-        />
+      {/* 外观模式与浅色/深色主题色卡片 */}
+      <Surface
+        variant="secondary"
+        className="rounded-2xl border border-border/70 divide-y divide-border/50"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <label className="text-sm font-medium text-foreground shrink-0">
+            {t('settings.theme')}
+          </label>
+          <Tabs
+            selectedKey={theme}
+            onSelectionChange={(key) => setTheme(key as ThemeMode)}
+            aria-label={t('settings.theme')}
+          >
+            <Tabs.ListContainer className="min-w-0">
+              <Tabs.List>
+                {themes.map((tItem) => (
+                  <Tabs.Tab
+                    key={tItem.id}
+                    id={tItem.id}
+                    className="px-2.5 sm:px-3 gap-1.5 cursor-pointer"
+                  >
+                    <Icon icon={tItem.icon} className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="text-xs whitespace-nowrap">{tItem.label}</span>
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
+        </div>
+
+        <ThemePaletteSetting />
       </Surface>
 
       {/* 侧边栏导航排序与显示控制 */}

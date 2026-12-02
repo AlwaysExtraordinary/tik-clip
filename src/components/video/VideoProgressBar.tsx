@@ -205,21 +205,21 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
         {/* 悬停幽灵预览段：指示鼠标指向的目标进度位置 */}
         {hoverPercentage !== null && (
           <div
-            className="bg-foreground/20 pointer-events-none absolute inset-y-0 left-0 rounded-full transition-none"
+            className="bg-accent/25 pointer-events-none absolute inset-y-0 left-0 rounded-full transition-none"
             style={{ width: `${hoverPercentage}%` }}
           />
         )}
 
         {/* 已播放进度填充柱（零延迟即时响应） */}
         <div
-          className="bg-foreground/90 group-hover:bg-foreground relative z-1 h-full rounded-full transition-colors duration-150"
+          className="bg-accent group-hover:bg-accent-hover relative z-1 h-full rounded-full transition-colors duration-150"
           style={{ width: `${percentage}%` }}
         />
 
         {/* 悬停细微游标刻度线（非拖拽时锚定上方缩略图位置） */}
         {!isDragging && hoverPercentage !== null && (
           <div
-            className="bg-foreground/45 pointer-events-none absolute inset-y-0 z-[2] w-[2px] -translate-x-1/2 rounded-full"
+            className="bg-accent/65 pointer-events-none absolute inset-y-0 z-[2] w-[2px] -translate-x-1/2 rounded-full"
             style={{ left: `${hoverPercentage}%` }}
           />
         )}
@@ -232,14 +232,14 @@ export const VideoProgressBar: React.FC<VideoProgressBarProps> = ({
       >
         <div
           className={cn(
-            'bg-foreground absolute -top-1.75 -left-1.75 size-3.5 rounded-full',
+            'bg-accent absolute -top-1.75 -left-1.75 size-3.5 rounded-full',
             'shadow-[0_1px_4px_rgba(0,0,0,0.28)]',
             'transition-[scale,opacity,box-shadow] duration-150 ease-out motion-reduce:transition-none',
             isDragging
-              ? 'ring-foreground/22 scale-115 opacity-100 ring-4'
+              ? 'ring-accent/30 scale-115 opacity-100 ring-4'
               : isInteractive
-                ? 'ring-surface/85 scale-100 opacity-100 ring-2'
-                : 'ring-surface/85 scale-50 opacity-0 ring-2 group-hover:scale-100 group-hover:opacity-100'
+                ? 'ring-surface/90 scale-100 opacity-100 ring-2'
+                : 'ring-surface/90 scale-50 opacity-0 ring-2 group-hover:scale-100 group-hover:opacity-100'
           )}
           style={{ transform: 'translateZ(0)' }}
         />

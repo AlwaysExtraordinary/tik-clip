@@ -25,6 +25,28 @@
     "themeLight": "ライト",
     "themeDark": "ダーク",
     "themeSystem": "システム",
+    "lightThemePalette": "ライトテーマ配色",
+    "darkThemePalette": "ダークテーマ配色",
+    "themeActiveBadge": "適用中",
+    "themes": {
+      "light": {
+        "slateMist": "スレートミスト",
+        "warmPaper": "ウォームペーパー",
+        "celadonMist": "セラドンミスト",
+        "sakuraFilm": "サクラフィルム",
+        "lavenderMist": "ラベンダーミスト",
+        "swissMono": "スイスモノ"
+      },
+      "dark": {
+        "charcoal": "チャコール",
+        "midnightOcean": "ミッドナイトオーシャン",
+        "cinemaAmber": "シネマアンバー",
+        "neonCrimson": "ネオンクリムゾン",
+        "forestObsidian": "フォレストオブシディアン",
+        "nebulaViolet": "ネビュラバイオレット",
+        "pureOled": "ピュア OLED"
+      }
+    },
     "done": "完了",
     "tabGeneral": "一般",
     "tabClips": "クリップ",
@@ -42,7 +64,6 @@
     "coverflowLoopScroll": "カバーをループスクロール",
     "coverflowLoopScrollDesc": "オンにするとカバーがゆっくりループスクロールし、マウスホバー時に停止します",
     "sidebarTabs": "サイドバーナビゲーション",
-    "sidebarTabsDesc": "ハンドルをドラッグして並び替え、スイッチで表示・非表示を切り替え",
     "resetDefault": "デフォルトに戻す",
     "dragToReorderTab": "ドラッグして「{{label}}」を並び替え",
     "toggleTabVisibility": "サイドバーの「{{label}}」の表示を切り替え",

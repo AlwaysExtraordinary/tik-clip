@@ -1,4 +1,19 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type LightThemeId =
+  | 'slate-mist'
+  | 'warm-paper'
+  | 'celadon-mist'
+  | 'sakura-film'
+  | 'lavender-mist'
+  | 'swiss-mono';
+export type DarkThemeId =
+  | 'charcoal'
+  | 'midnight-ocean'
+  | 'cinema-amber'
+  | 'neon-crimson'
+  | 'forest-obsidian'
+  | 'nebula-violet'
+  | 'pure-oled';
 export type SupportedLanguage = 'zh' | 'en' | 'ja';
 export type SidebarTabId = '/clips' | '/videos' | '/coverflow';
 export type StartupPage = SidebarTabId;
@@ -6,6 +21,8 @@ export type StartupPage = SidebarTabId;
 export interface AppSettings {
   videoDirectoryName?: string;
   theme: ThemeMode;
+  lightTheme?: LightThemeId;
+  darkTheme?: DarkThemeId;
   language: SupportedLanguage;
   startupPage?: StartupPage;
   sidebarTabOrder?: SidebarTabId[];

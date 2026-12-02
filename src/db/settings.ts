@@ -1,10 +1,20 @@
 import { db } from '@/db/database';
-import { ThemeMode, SupportedLanguage, StartupPage, SidebarTabId } from '@/types/settings';
+import {
+  ThemeMode,
+  LightThemeId,
+  DarkThemeId,
+  SupportedLanguage,
+  StartupPage,
+  SidebarTabId,
+} from '@/types/settings';
 import { DirectoryRef, isTauri } from '@/services/fileSystem/index';
 import { normalizeSidebarTabOrder, normalizeHiddenSidebarTabs } from '@/utils/constants';
+import { normalizeLightThemeId, normalizeDarkThemeId } from '@/utils/themes';
 
 // 存储键常量定义
 const KEY_THEME = 'theme';
+const KEY_LIGHT_THEME = 'lightTheme';
+const KEY_DARK_THEME = 'darkTheme';
 const KEY_LANGUAGE = 'language';
 const KEY_STARTUP_PAGE = 'startupPage';
 const KEY_SIDEBAR_TAB_ORDER = 'sidebarTabOrder';
@@ -28,6 +38,42 @@ export async function getStoredTheme(): Promise<ThemeMode> {
  */
 export async function setStoredTheme(theme: ThemeMode): Promise<void> {
   await db.settings.put({ key: KEY_THEME, value: theme });
+}
+
+/**
+ * 获取本地存储的浅色主题色 ID
+ * @returns 规范化后的浅色主题 ID，未存储时返回 null
+ */
+export async function getStoredLightTheme(): Promise<LightThemeId | null> {
+  const entry = await db.settings.get(KEY_LIGHT_THEME);
+  if (entry?.value === undefined) return null;
+  return normalizeLightThemeId(entry.value);
+}
+
+/**
+ * 保存浅色主题色 ID 到本地数据库
+ * @param themeId 浅色主题 ID
+ */
+export async function setStoredLightTheme(themeId: LightThemeId): Promise<void> {
+  await db.settings.put({ key: KEY_LIGHT_THEME, value: normalizeLightThemeId(themeId) });
+}
+
+/**
+ * 获取本地存储的深色主题色 ID
+ * @returns 规范化后的深色主题 ID，未存储时返回 null
+ */
+export async function getStoredDarkTheme(): Promise<DarkThemeId | null> {
+  const entry = await db.settings.get(KEY_DARK_THEME);
+  if (entry?.value === undefined) return null;
+  return normalizeDarkThemeId(entry.value);
+}
+
+/**
+ * 保存深色主题色 ID 到本地数据库
+ * @param themeId 深色主题 ID
+ */
+export async function setStoredDarkTheme(themeId: DarkThemeId): Promise<void> {
+  await db.settings.put({ key: KEY_DARK_THEME, value: normalizeDarkThemeId(themeId) });
 }
 
 /**

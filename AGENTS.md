@@ -24,7 +24,7 @@ src/
 │   ├── coverflow/        # 3D 封面流组件 (CoverflowCanvas, CoverflowNavbar, MovieInfoPanel, ControlButtons)
 │   │   └── three/        # 3D 引擎内核 (coverflowScene 调度器, cardManager 卡片池, bookTransitionManager 动画过渡, bookCanvasGenerators 贴图生成, coverThemePalette 封面主题色提取与深浅适配)
 │   ├── layout/           # 布局框架 (MainLayout, Sidebar, TitleBar)
-│   ├── settings/         # 设置弹窗与分类模块 (SettingsModal, GeneralSettings, ClipsSettings, PlaybackSettings, CoverflowSettings, AboutSettings)
+│   ├── settings/         # 设置弹窗与分类模块 (SettingsModal, GeneralSettings, ThemePaletteSetting, SidebarTabsSetting, ClipsSettings, PlaybackSettings, CoverflowSettings, AboutSettings)
 │   └── updater/          # 应用内更新弹窗 (UpdateModal)
 ├── services/             # 核心服务层
 │   ├── fileSystem/       # 跨端文件系统适配器 (Web API / Tauri Plugin 双端抽象、scanUtils 增量比对与自身写入抑制)
@@ -81,6 +81,10 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
    - 设置弹窗关于标签页（`AboutSettings`），展示应用 Logo、名称、当前版本号与 GitHub 仓库入口；桌面端额外提供手动检查更新入口与 Release 兜底跳转（Web 端隐藏检查更新选项）。
    - 桌面端基于 `tauri-plugin-updater` + `tauri-plugin-process` 接入 GitHub Releases `latest.json`（由 `.github/workflows/release.yml` 与 `tauri.conf.json` 的 `createUpdaterArtifacts` 自动构建签名并发布）。
    - 应用启动后通过 `useAutoUpdateCheck` 延迟 3 秒静默检查更新（之后每 4 小时定期复查）；检测到新版本时在桌面端 `TitleBar` 右上角显示更新按钮，点击打开 `UpdateModal` 查看更新说明并在应用内完成下载、安装与重启。
+10. **多套浅色/深色主题色与全局联动**：
+
+- 主题配色定义于 `src/utils/themes.ts` 与 `src/styles/themes.css`，分别持久化至 `localStorage` 与 Dexie（`lightTheme`、`darkTheme` 键），支持在「浅色 / 深色 / 跟随系统」外观模式下自动应用各自对应的主题色板。
+- 主题切换通过 `useTheme` / `useResolvedTheme` 同步更新根节点语义属性（`data-light-theme`、`data-dark-theme`、`color-scheme`）与全套 HeroUI v3 语义变量（含 `--accent`、`--accent-soft`、`--surface-secondary`、`--overlay`、`--field-background`、`--segment` 等），并联动桌面端原生窗口底色、3D Coverflow 场景背景色与盒体塑料边色，以及视频播放器主按钮、进度条、音量滑块、倒计时与倍速徽章等交互控件颜色。
 
 # 注意事项
 

@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '@heroui/styles';
 @import '@/styles/animation.css';
+@import '@/styles/themes.css';
 
 @theme {
   --color-background: var(--background);
@@ -34,62 +35,10 @@
 }
 
 :root {
-  /* 浅色主题 - 极简中性灰石色调风格 */
-  --background: #f3f4f6; /* 浅色中性灰 */
-  --surface: #e4e5e7; /* 柔和卡片背景 */
-  --surface-hover: #dadce0;
-  --surface-active: #c8ccd3;
-  --foreground: #111827; /* 深石板灰 */
-  --foreground-muted: #6b7280; /* 次要文本 */
-  --border: #c5c9d2; /* 边框色 */
-  --border-strong: #c3c6cc;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-foreground: #ffffff;
-  --danger: #ef4444;
-  --danger-hover: #dc2626;
-  --danger-foreground: #ffffff;
-
-  /* HeroUI v3 语义变量映射 (浅色) */
-  --muted: var(--foreground-muted);
-  --default: var(--surface-hover);
-  --default-foreground: var(--foreground);
-  --default-hover: var(--surface-active);
-  --field-border: var(--border);
-  --focus: var(--accent);
-  --backdrop: rgba(0, 0, 0, 0.4);
-
   /* 字体 */
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', 'Roboto', 'HarmonyOS Sans SC',
     'Segoe UI', sans-serif;
-}
-
-.dark {
-  /* 深色主题 - 沉稳深炭灰风格 */
-  --background: #121214;
-  --surface: #1c1c20;
-  --surface-hover: #26262c;
-  --surface-active: #303038;
-  --foreground: #f3f3f3;
-  --foreground-muted: #9ca3af;
-  --border: #26262c;
-  --border-strong: #373740;
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-foreground: #ffffff;
-  --danger: #ef4444;
-  --danger-hover: #f87171;
-  --danger-foreground: #ffffff;
-
-  /* HeroUI v3 语义变量映射 (深色) */
-  --muted: var(--foreground-muted);
-  --default: var(--surface-hover);
-  --default-foreground: var(--foreground);
-  --default-hover: var(--surface-active);
-  --field-border: var(--border);
-  --focus: var(--accent);
-  --backdrop: rgba(0, 0, 0, 0.6);
 }
 
 html,
@@ -119,12 +68,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgb(var(--foreground-muted) / 0.25);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--foreground-muted) / 0.4);
+  background: var(--scrollbar-thumb-hover);
 }
 
 /* 隐藏元素滚动条 */
