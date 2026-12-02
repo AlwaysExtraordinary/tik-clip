@@ -1179,14 +1179,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         )}
       </div>
 
-      {/* 控制栏隐藏状态：右下角极简片段进度 / 倒计时 */}
-      {isClipMode &&
-        startTime !== undefined &&
-        endTime !== undefined &&
-        activeShowCountdown &&
-        !controlsVisible && (
-          <ClipProgress currentTime={currentTime} startTime={startTime} endTime={endTime} />
-        )}
+      {/* 控制栏隐藏状态：右下角极简片段进度 / 倒计时（待底部控制栏完全淡出卸载后再显现，避免叠加与微移） */}
+      {isClipMode && startTime !== undefined && endTime !== undefined && activeShowCountdown && (
+        <ClipProgress
+          currentTime={currentTime}
+          startTime={startTime}
+          endTime={endTime}
+          isVisible={!controlsVisible && !isControlsMounted}
+        />
+      )}
 
       {/* 长按倍速播放提示徽章 */}
       {isFastForwarding && (

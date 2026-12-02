@@ -119,6 +119,7 @@ export const Sidebar: React.FC = () => {
                 key={tab.id}
                 to={tab.id}
                 icon={tab.icon}
+                activeIcon={tab.activeIcon}
                 text={t(tab.labelKey)}
                 onClick={handleNavClick}
                 action={clipsRefreshAction}
@@ -166,6 +167,7 @@ export const Sidebar: React.FC = () => {
 interface NavTabProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
   to: string;
   icon?: string;
+  activeIcon?: string;
   iconClassName?: string;
   className?: string;
   text?: string;
@@ -177,6 +179,7 @@ interface NavTabProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
 const NavTab: React.FC<NavTabProps> = ({
   to,
   icon,
+  activeIcon,
   iconClassName = 'size-5 shrink-0',
   className,
   text,
@@ -204,8 +207,17 @@ const NavTab: React.FC<NavTabProps> = ({
         }
         {...props}
       >
-        {icon && <Icon icon={icon} className={iconClassName} aria-hidden="true" />}
-        {text ? <span className="shrink-0 truncate">{text}</span> : children}
+        {({ isActive }) => {
+          const currentIcon = isActive && activeIcon ? activeIcon : icon;
+          return (
+            <>
+              {currentIcon && (
+                <Icon icon={currentIcon} className={iconClassName} aria-hidden="true" />
+              )}
+              {text ? <span className="shrink-0 truncate">{text}</span> : children}
+            </>
+          );
+        }}
       </NavLink>
       {action}
     </div>

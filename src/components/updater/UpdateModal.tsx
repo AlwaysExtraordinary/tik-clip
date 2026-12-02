@@ -15,6 +15,7 @@ import {
   openExternalLink,
   useUpdaterStore,
 } from '@/stores/updaterStore';
+import { ReleaseNotesContent } from './ReleaseNotesContent';
 import appLogoDark from '@/assets/svg/tik-clip.svg';
 import appLogoLight from '@/assets/svg/tik-clip-white.svg';
 
@@ -25,6 +26,7 @@ export const UpdateModal: React.FC = () => {
     status,
     availableVersion,
     releaseNotes,
+    isFetchingReleaseNotes,
     downloadedBytes,
     totalBytes,
     errorMessage,
@@ -81,11 +83,24 @@ export const UpdateModal: React.FC = () => {
 
             {/* 更新说明内容区 */}
             <div className="space-y-1.5">
-              <span className="text-xs font-medium text-foreground">
-                {t('updater.releaseNotes')}
-              </span>
-              <div className="scrollbar max-h-56 overflow-y-auto overscroll-contain rounded-xl bg-background/60 border border-border/60 p-3.5 text-xs leading-relaxed text-foreground-muted whitespace-pre-wrap">
-                {releaseNotes || t('updater.noReleaseNotes')}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">
+                  {t('updater.releaseNotes')}
+                </span>
+                {isFetchingReleaseNotes && (
+                  <Icon
+                    icon="lucide:loader-2"
+                    className="size-3.5 animate-spin text-foreground-muted"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+              <div className="scrollbar max-h-56 overflow-y-auto overscroll-contain rounded-xl bg-background/60 border border-border/60 p-3.5 text-xs leading-relaxed text-foreground-muted">
+                {releaseNotes ? (
+                  <ReleaseNotesContent content={releaseNotes} />
+                ) : (
+                  <span>{t('updater.noReleaseNotes')}</span>
+                )}
               </div>
             </div>
 
@@ -163,7 +178,11 @@ export const UpdateModal: React.FC = () => {
                 </Button>
               ) : status === 'installing' ? (
                 <Button size="sm" variant="primary" isDisabled>
-                  <Icon icon="lucide:loader-2" className="size-3.5 animate-spin" aria-hidden="true" />
+                  <Icon
+                    icon="lucide:loader-2"
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
                   <span>{t('updater.installing')}</span>
                 </Button>
               ) : status === 'ready' ? (
@@ -182,7 +201,6 @@ export const UpdateModal: React.FC = () => {
                     {t('updater.later')}
                   </Button>
                   <Button size="sm" variant="primary" onPress={downloadAndInstallUpdate}>
-                    <Icon icon="lucide:download" className="size-3.5" aria-hidden="true" />
                     <span>{status === 'error' ? t('updater.retry') : t('updater.updateNow')}</span>
                   </Button>
                 </>
