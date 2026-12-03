@@ -1,11 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type LightThemeId =
-  | 'slate-mist'
-  | 'warm-paper'
-  | 'celadon-mist'
-  | 'sakura-film'
-  | 'lavender-mist'
-  | 'swiss-mono';
+  'slate-mist' | 'warm-paper' | 'celadon-mist' | 'sakura-film' | 'lavender-mist' | 'swiss-mono';
 export type DarkThemeId =
   | 'charcoal'
   | 'midnight-ocean'
@@ -17,6 +12,7 @@ export type DarkThemeId =
 export type SupportedLanguage = 'zh' | 'en' | 'ja';
 export type SidebarTabId = '/clips' | '/videos' | '/coverflow';
 export type StartupPage = SidebarTabId;
+export type ClipTimerStyle = 'capsule' | 'ring';
 
 export interface AppSettings {
   videoDirectoryName?: string;
@@ -27,6 +23,7 @@ export interface AppSettings {
   startupPage?: StartupPage;
   sidebarTabOrder?: SidebarTabId[];
   hiddenSidebarTabs?: SidebarTabId[];
+  clipTimerStyle?: ClipTimerStyle;
 }
 
 export interface StoredSettingsEntry {

@@ -70,7 +70,7 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
    - 渲染与动画管线性能优化：采用按需调度与静止自动休眠（Idle Sleep）替代全天候空转循环、列表/展开态视锥外卡片裁剪、静态书本几何体与程序化光盘贴图持久复用（配合 `initTexture` 预上传）、详情聚焦动画静止休眠后的分步空闲预热（优先预上传相邻卡片 GPU 纹理再单步预热展开贴图并缓存复用，交互唤醒即刻中止）、封面展开图直切与高度上限控制，以及列表滚动期间跳过非详情态 React 重渲染与详情弹窗按需挂载。
 7. **片段流洗牌、随机影片模式与刷新重看机制**：
    - 采用单一批次确定性洗牌算法，当前轮次中已看过的片段/影片不重复出现，全部播放完后显示「已看完当前片段列表」提示卡片并支持一键刷新重看。
-   - 设置弹窗「片段」标签页（`ClipsSettings`）提供「开启片段随机播放模式」开关：开启后片段流不再读取已编辑片段，而是直接从已有影片中随机挑选并从随机进度开始播放。
+   - 设置弹窗「片段」标签页（`ClipsSettings`）提供「开启片段随机播放模式」开关（开启后片段流不再读取已编辑片段，而是直接从已有影片中随机挑选并从随机进度开始播放）与「计时器样式」。
    - 切换或修改筛选条件（类别、演员、标签）时，自动以新筛选集重新构建队列并重置已观看状态。
 8. **设置弹窗响应式布局与侧边栏导航管理**：
    - 设置弹窗（`SettingsModal`）在宽屏（`>= sm`）下采用固定最大高度（`min(580px, 100%)`）的左右分栏布局，各设置页高度统一，窗口变矮时自适应缩小并在紧贴弹窗右边缘的滚动容器内滑动；在窄屏（`< sm`）下全屏展示并按一级分类菜单与二级详情页分层级导航（Tauri 桌面端自动避让顶部 `TitleBar`）。
@@ -84,7 +84,7 @@ src-tauri/                # Tauri 桌面端后端 (Rust)
 10. **多套浅色/深色主题色与全局联动**：
 
 - 主题配色定义于 `src/utils/themes.ts` 与 `src/styles/themes.css`，分别持久化至 `localStorage` 与 Dexie（`lightTheme`、`darkTheme` 键），支持在「浅色 / 深色 / 跟随系统」外观模式下自动应用各自对应的主题色板。
-- 主题切换通过 `useTheme` / `useResolvedTheme` 同步更新根节点语义属性（`data-light-theme`、`data-dark-theme`、`color-scheme`）与全套 HeroUI v3 语义变量（含 `--accent`、`--accent-soft`、`--surface-secondary`、`--overlay`、`--field-background`、`--segment` 等），并联动桌面端原生窗口底色、3D Coverflow 场景背景色与盒体塑料边色，以及视频播放器主按钮、进度条、音量滑块、倒计时与倍速徽章等交互控件颜色。
+- 主题切换通过 `useTheme` / `useResolvedTheme` 同步更新根节点语义属性（`data-light-theme`、`data-dark-theme`、`color-scheme`）与全套 HeroUI v3 语义变量（含 `--accent`、`--accent-soft`、`--surface-secondary`、`--overlay`、`--field-background`、`--segment` 等），并联动品牌图标（`BrandLogo` 内联 SVG）、桌面端原生窗口底色、3D Coverflow 场景背景色与盒体塑料边色，以及视频播放器主按钮、进度条、音量滑块、倒计时与倍速徽章等交互控件颜色。
 
 # 注意事项
 

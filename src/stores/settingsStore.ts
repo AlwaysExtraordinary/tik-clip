@@ -6,6 +6,7 @@ import {
   SupportedLanguage,
   StartupPage,
   SidebarTabId,
+  ClipTimerStyle,
 } from '@/types/settings';
 import {
   getStoredTheme,
@@ -42,6 +43,7 @@ const STORAGE_KEY_LIGHT_THEME = 'tik_clip_light_theme';
 const STORAGE_KEY_DARK_THEME = 'tik_clip_dark_theme';
 const STORAGE_KEY_SIDEBAR_TAB_ORDER = 'tik_clip_sidebar_tab_order';
 const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
+const STORAGE_KEY_CLIP_TIMER_STYLE = 'tik_clip_timer_style';
 let hasThemeMutated = false;
 let hasLightThemeMutated = false;
 let hasDarkThemeMutated = false;
@@ -134,6 +136,19 @@ const getInitialClipsRandomVideoMode = (): boolean => {
   }
 };
 
+// 从 localStorage 读取初始片段计时器样式，默认为胶囊型
+const getInitialClipTimerStyle = (): ClipTimerStyle => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_CLIP_TIMER_STYLE);
+    if (saved === 'capsule' || saved === 'ring') {
+      return saved;
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return 'capsule';
+};
+
 const getInitialStartupPage = (): StartupPage => {
   try {
     const saved = localStorage.getItem('tik_clip_startup_page');
@@ -194,6 +209,7 @@ interface SettingsState {
   coverflowLoopScroll: boolean; //是否开启封面流循环滚动
   showSinglePageCover: boolean; //视频页是否显示正面单页封面
   clipsRandomVideoMode: boolean; //是否开启片段随机播放模式
+  clipTimerStyle: ClipTimerStyle; //片段计时器样式（胶囊型 / 圆环形）
 
   setTheme: (theme: ThemeMode) => void;
   setLightTheme: (themeId: LightThemeId) => void;
@@ -214,6 +230,7 @@ interface SettingsState {
   toggleShowSinglePageCover: () => void;
   setClipsRandomVideoMode: (enabled: boolean) => void;
   toggleClipsRandomVideoMode: () => void;
+  setClipTimerStyle: (style: ClipTimerStyle) => void;
   initTheme: () => Promise<void>;
   initLanguage: () => Promise<void>;
   initStartupPage: () => Promise<void>;
@@ -235,6 +252,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   coverflowLoopScroll: getInitialCoverflowLoopScroll(),
   showSinglePageCover: getInitialSinglePageCover(),
   clipsRandomVideoMode: getInitialClipsRandomVideoMode(),
+  clipTimerStyle: getInitialClipTimerStyle(),
 
   setTheme: (theme) => {
     hasThemeMutated = true;
@@ -448,6 +466,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
       return { clipsRandomVideoMode: next };
     }),
+  /**
+   * 设置片段计时器样式并持久化至 localStorage
+   * @param style 计时器样式（'capsule' | 'ring'）
+   */
+  setClipTimerStyle: (style) => {
+    try {
+      localStorage.setItem(STORAGE_KEY_CLIP_TIMER_STYLE, style);
+    } catch {
+      // 忽略存储错误
+    }
+    set({ clipTimerStyle: style });
+  },
   initTheme: async () => {
     try {
       const [storedTheme, storedLightTheme, storedDarkTheme] = await Promise.all([

@@ -18,8 +18,7 @@ import {
   useUpdaterStore,
 } from '@/stores/updaterStore';
 import { ReleaseNotesContent } from '@/components/updater/ReleaseNotesContent';
-import appLogoDark from '@/assets/svg/tik-clip.svg';
-import appLogoLight from '@/assets/svg/tik-clip-white.svg';
+import { BrandLogo } from '@/components/general/BrandLogo';
 
 export const AboutSettings: React.FC = () => {
   const { t } = useTranslation();
@@ -69,7 +68,7 @@ export const AboutSettings: React.FC = () => {
     if (status === 'checking') {
       return (
         <Button size="sm" variant="secondary" isDisabled>
-          <Icon icon="lucide:loader-2" className="size-3.5 animate-spin" aria-hidden="true" />
+          <Icon icon="lucide:loader-2" className="size-4 animate-spin" aria-hidden="true" />
           <span>{t('updater.checking')}</span>
         </Button>
       );
@@ -78,7 +77,7 @@ export const AboutSettings: React.FC = () => {
     if (status === 'available') {
       return (
         <Button size="sm" variant="primary" onPress={downloadAndInstallUpdate}>
-          <Icon icon="lucide:download" className="size-3.5" aria-hidden="true" />
+          <Icon icon="lucide:download" className="size-4" aria-hidden="true" />
           <span>{t('updater.updateNow')}</span>
         </Button>
       );
@@ -87,7 +86,7 @@ export const AboutSettings: React.FC = () => {
     if (status === 'downloading' || status === 'installing') {
       return (
         <Button size="sm" variant="secondary" isDisabled>
-          <Icon icon="lucide:loader-2" className="size-3.5 animate-spin" aria-hidden="true" />
+          <Icon icon="lucide:loader-2" className="size-4 animate-spin" aria-hidden="true" />
           <span className="tabular-nums">
             {status === 'installing'
               ? t('updater.installingShort')
@@ -102,7 +101,7 @@ export const AboutSettings: React.FC = () => {
     if (status === 'ready') {
       return (
         <Button size="sm" variant="primary" onPress={relaunchApp}>
-          <Icon icon="lucide:rotate-cw" className="size-3.5" aria-hidden="true" />
+          <Icon icon="lucide:rotate-cw" className="size-4" aria-hidden="true" />
           <span>{t('updater.restartNow')}</span>
         </Button>
       );
@@ -110,7 +109,7 @@ export const AboutSettings: React.FC = () => {
 
     return (
       <Button size="sm" variant="secondary" onPress={() => checkForUpdates({ silent: false })}>
-        <Icon icon="lucide:refresh-cw" className="size-3.5" aria-hidden="true" />
+        <Icon icon="lucide:refresh-cw" className="size-4" aria-hidden="true" />
         <span>{status === 'error' ? t('updater.retry') : t('updater.checkForUpdates')}</span>
       </Button>
     );
@@ -124,12 +123,7 @@ export const AboutSettings: React.FC = () => {
         className="rounded-2xl border border-border/70 p-6 flex flex-col items-center text-center gap-3"
       >
         <div className="size-16 rounded-2xl overflow-hidden shadow-card shrink-0">
-          <img src={appLogoDark} alt="TikClip" className="size-full object-cover dark:hidden" />
-          <img
-            src={appLogoLight}
-            alt="TikClip"
-            className="size-full object-cover hidden dark:block"
-          />
+          <BrandLogo variant="icon" className="size-full" />
         </div>
 
         <div className="flex flex-col items-center gap-1.5">
@@ -228,7 +222,7 @@ export const AboutSettings: React.FC = () => {
                   onPress={() => openExternalLink(GITHUB_RELEASES_URL)}
                   className="shrink-0"
                 >
-                  <Icon icon="lucide:external-link" className="size-3.5" aria-hidden="true" />
+                  <Icon icon="lucide:external-link" className="size-4" aria-hidden="true" />
                   <span>{t('updater.downloadFromGithub')}</span>
                 </Button>
               </div>

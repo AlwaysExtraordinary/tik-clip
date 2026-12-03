@@ -157,7 +157,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     toggleMute,
   } = usePlayerStore();
 
-  const { showThumbnailPreview } = useSettingsStore();
+  const showThumbnailPreview = useSettingsStore((state) => state.showThumbnailPreview);
+  const clipTimerStyle = useSettingsStore((state) => state.clipTimerStyle);
 
   const activeFitMode = fitModeProp ?? detailFitMode;
   const handleToggleFitMode = onToggleFitMode ?? toggleDetailFitMode;
@@ -1185,6 +1186,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           currentTime={currentTime}
           startTime={startTime}
           endTime={endTime}
+          timerStyle={clipTimerStyle}
           isVisible={!controlsVisible && !isControlsMounted}
         />
       )}

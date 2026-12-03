@@ -84,6 +84,35 @@ export function formatSecondsShort(seconds: number): string {
 }
 
 /**
+ * 格式化圆环计时器内部使用的紧凑剩余时间字符串：
+ * - 小于 10 秒：精确到 0.1 秒（例如 "9.4s"）
+ * - 10 秒至 59 秒：整数秒（例如 "45s"）
+ * - 1 分钟至 59 分 59 秒：M:SS（例如 "2:30"）
+ * - 1 小时及以上：H:MM:SS（例如 "1:12:30"）
+ * @param seconds 剩余秒数
+ */
+export function formatSecondsCompact(seconds: number): string {
+  if (isNaN(seconds) || seconds < 0) return '0.0s';
+
+  if (seconds < 10) {
+    return `${seconds.toFixed(1)}s`;
+  }
+
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+
+  if (hours > 0) {
+    return `${hours}:${pad(minutes)}:${pad(secs)}`;
+  }
+  if (minutes > 0) {
+    return `${minutes}:${pad(secs)}`;
+  }
+  return `${secs}s`;
+}
+
+/**
  * 格式化片段时长显示
  */
 export function formatDuration(seconds: number): string {
