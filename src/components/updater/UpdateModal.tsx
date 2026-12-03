@@ -16,8 +16,7 @@ import {
   useUpdaterStore,
 } from '@/stores/updaterStore';
 import { ReleaseNotesContent } from './ReleaseNotesContent';
-import appLogoDark from '@/assets/svg/tik-clip.svg';
-import appLogoLight from '@/assets/svg/tik-clip-white.svg';
+import { BrandLogo } from '@/components/general/BrandLogo';
 
 export const UpdateModal: React.FC = () => {
   const { t } = useTranslation();
@@ -58,16 +57,7 @@ export const UpdateModal: React.FC = () => {
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="size-10 rounded-xl overflow-hidden shadow-subtle shrink-0">
-                  <img
-                    src={appLogoDark}
-                    alt="TikClip"
-                    className="size-full object-cover dark:hidden"
-                  />
-                  <img
-                    src={appLogoLight}
-                    alt="TikClip"
-                    className="size-full object-cover hidden dark:block"
-                  />
+                  <BrandLogo variant="icon" className="size-full" />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <Modal.Heading className="text-base font-semibold text-foreground truncate">
@@ -180,7 +170,7 @@ export const UpdateModal: React.FC = () => {
                 <Button size="sm" variant="primary" isDisabled>
                   <Icon
                     icon="lucide:loader-2"
-                    className="size-3.5 animate-spin"
+                    className="size-4 animate-spin"
                     aria-hidden="true"
                   />
                   <span>{t('updater.installing')}</span>
@@ -191,7 +181,7 @@ export const UpdateModal: React.FC = () => {
                     {t('updater.restartLater')}
                   </Button>
                   <Button size="sm" variant="primary" onPress={relaunchApp}>
-                    <Icon icon="lucide:rotate-cw" className="size-3.5" aria-hidden="true" />
+                    <Icon icon="lucide:rotate-cw" className="size-4" aria-hidden="true" />
                     <span>{t('updater.restartNow')}</span>
                   </Button>
                 </>

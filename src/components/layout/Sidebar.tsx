@@ -7,8 +7,7 @@ import { useSidebarStore } from '@/stores/sidebarStore';
 import { useClipsFeedStore } from '@/stores/clipsFeedStore';
 import { getVisibleSidebarTabs, SIDEBAR_TAB_MAP } from '@/utils/constants';
 import { cn } from '@/utils/cn';
-import brandIconLight from '@/assets/svg/tik-clip-text-dark.svg';
-import brandIconDark from '@/assets/svg/tik-clip-text-white.svg';
+import { BrandLogo } from '@/components/general/BrandLogo';
 import { isTauri } from '@/services/fileSystem';
 
 export const Sidebar: React.FC = () => {
@@ -81,8 +80,7 @@ export const Sidebar: React.FC = () => {
         <div className="w-full flex items-center justify-start pb-0.5">
           {/* 品牌图标 */}
           <div className="pl-2.5">
-            <img src={brandIconLight} className="w-25 dark:hidden" alt="Tik Clip" />
-            <img src={brandIconDark} className="w-25 hidden dark:block" alt="Tik Clip" />
+            <BrandLogo variant="horizontal" className="w-25 h-auto" />
           </div>
         </div>
 
