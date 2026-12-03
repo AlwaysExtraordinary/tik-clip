@@ -7,8 +7,13 @@
 
 import * as THREE from 'three';
 import { Video } from '@/types/video';
+import {
+  CoverflowCardMetrics,
+  DEFAULT_COVER_ASPECT_RATIO,
+  getCoverflowCardMetrics,
+} from '@/utils/coverAspectRatio';
 import { CoverflowMovie, VIEW_STATES, ViewState } from '../types';
-import { CARD_CONFIG, REFLECTION_CONFIG, THEME_CONFIG } from './config';
+import { REFLECTION_CONFIG, THEME_CONFIG } from './config';
 import { processCoverSpreadTexture } from './textureProcessor';
 import { CardMesh, ThemeMode } from './types';
 
@@ -20,6 +25,7 @@ export class CardManager {
   private cardMeshes: CardMesh[] = [];
   private movies: CoverflowMovie[] = [];
   private meshCache: Map<string, CardMesh> = new Map();
+  private cardMetrics: CoverflowCardMetrics;
 
   // Three.js 核心几何体与共享材质
   private boxGeometry!: THREE.BoxGeometry;
@@ -29,16 +35,17 @@ export class CardManager {
 
   private reflectionBaseOpacity: number = REFLECTION_CONFIG.opacityDark;
 
-  constructor() {
+  constructor(initialMetrics: CoverflowCardMetrics = getCoverflowCardMetrics(DEFAULT_COVER_ASPECT_RATIO)) {
+    this.cardMetrics = initialMetrics;
     this.initGeometryAndMaterials();
   }
 
-  // 初始化立方体与镜像几何体、Alpha渐变贴图及塑料材质
-  private initGeometryAndMaterials(): void {
-    const { width, height, depth } = CARD_CONFIG;
+  // 构建主卡片与镜像倒影立方体几何体
+  private buildCardGeometries(): void {
+    const { cardWidth: width, cardHeight: height, cardDepth: depth } = this.cardMetrics;
     this.boxGeometry = new THREE.BoxGeometry(width, height, depth);
 
-    // 1. 创建镜像反转的 BoxGeometry，顶点 Y 坐标取负
+    // 创建镜像反转的 BoxGeometry，顶点 Y 坐标取负
     this.reflectionGeometry = this.boxGeometry.clone();
     const pos = this.reflectionGeometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -58,6 +65,11 @@ export class CardManager {
       index.needsUpdate = true;
     }
     this.reflectionGeometry.computeVertexNormals();
+  }
+
+  // 初始化立方体与镜像几何体、Alpha渐变贴图及塑料材质
+  private initGeometryAndMaterials(): void {
+    this.buildCardGeometries();
 
     // 2. 构造倒影渐隐 Alpha 渐变贴图
     const canvas = document.createElement('canvas');
@@ -87,6 +99,18 @@ export class CardManager {
     });
   }
 
+  /**
+   * 更新卡片几何比例配置，清空已有网格缓存并重建共享立方体与倒影几何体
+   * @param metrics 新的卡片尺寸配置
+   */
+  public setCardMetrics(metrics: CoverflowCardMetrics): void {
+    this.cardMetrics = metrics;
+    this.clearCache();
+    this.boxGeometry?.dispose();
+    this.reflectionGeometry?.dispose();
+    this.buildCardGeometries();
+  }
+
   // 为倒影生成带有微磨砂高斯模糊的降采样纹理 Canvas
   private createBlurredCanvas(source: HTMLCanvasElement, blurRadius: number): HTMLCanvasElement {
     const canvas = document.createElement('canvas');
@@ -111,7 +135,8 @@ export class CardManager {
     try {
       const { frontCanvas, spineCanvas, backCanvas } = await processCoverSpreadTexture(
         movie.textureUrl,
-        movie.title
+        movie.title,
+        this.cardMetrics.aspectRatio
       );
 
       const frontTex = new THREE.CanvasTexture(frontCanvas);
@@ -202,7 +227,7 @@ export class CardManager {
       ];
 
       const reflectionMesh = new THREE.Mesh(this.reflectionGeometry, reflectionMaterials);
-      reflectionMesh.position.set(0, -CARD_CONFIG.height - REFLECTION_CONFIG.gap, 0);
+      reflectionMesh.position.set(0, -this.cardMetrics.cardHeight - REFLECTION_CONFIG.gap, 0);
       // 倒影相对父卡片局部变换恒定，关闭自动局部矩阵计算，仅随父级自动更新世界矩阵
       reflectionMesh.matrixAutoUpdate = false;
       reflectionMesh.updateMatrix();

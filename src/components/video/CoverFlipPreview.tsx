@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
+import { CoverAspectRatio } from '@/types/settings';
 import { isTauri } from '@/services/fileSystem/index';
 import { useDesktopFullscreen } from '@/hooks/useFullscreen';
 import { useIsDarkTheme } from '@/hooks/useTheme';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import {
   CoverColorProfile,
   createCoverCardBackPalette,
@@ -70,9 +72,6 @@ const REDUCED_MOTION_DURATION_MS = 160;
 const FALLBACK_FADE_DURATION_MS = 240;
 const TARGET_BORDER_RADIUS = 16;
 const TAURI_TITLEBAR_HEIGHT = 32;
-const COVER_SPINE_WIDTH_RATIO = 41 / 800;
-const SINGLE_PAGE_FALLBACK_RATIO = 379.5 / 540;
-const SPREAD_ASPECT_THRESHOLD = 1.25;
 const CLICK_DRAG_THRESHOLD_PX = 6;
 
 // 线性插值
@@ -146,6 +145,7 @@ function prefersReducedMotion(): boolean {
  * @param naturalHeight 原图自然高度
  * @param hasImage 是否存在有效封面图
  * @param isSinglePageCropped 是否按单页正面封面比例展示
+ * @param coverRatio 当前自定义封面比例配置
  */
 function computeTargetRect(
   viewportWidth: number,
@@ -154,8 +154,10 @@ function computeTargetRect(
   naturalWidth: number,
   naturalHeight: number,
   hasImage: boolean,
-  isSinglePageCropped: boolean
+  isSinglePageCropped: boolean,
+  coverRatio: CoverAspectRatio
 ): RectBox {
+  const ratioMetrics = getCoverRatioMetrics(coverRatio);
   const usableHeight = Math.max(200, viewportHeight - topInset);
   const padX = Math.max(20, Math.min(56, viewportWidth * 0.05));
   const padY = Math.max(20, Math.min(48, usableHeight * 0.06));
@@ -169,9 +171,9 @@ function computeTargetRect(
     width = Math.min(isSinglePageCropped ? 420 : 620, maxWidth);
     height = Math.min(isSinglePageCropped ? 580 : 420, maxHeight);
   } else if (naturalWidth > 0 && naturalHeight > 0) {
-    // 单页封面模式下按右半正页实际像素宽高计算展示比例，与网格及 3D Coverflow 保持一致
+    // 单页封面模式下按自定义单封面宽度占比计算展示比例，与网格及 3D Coverflow 保持一致
     const displayNaturalW = isSinglePageCropped
-      ? naturalWidth * ((1 - COVER_SPINE_WIDTH_RATIO) / 2)
+      ? naturalWidth * ratioMetrics.frontWidthRatio
       : naturalWidth;
     const displayNaturalH = naturalHeight;
     const aspectRatio = displayNaturalW / displayNaturalH;
@@ -189,7 +191,9 @@ function computeTargetRect(
       height = width / aspectRatio;
     }
   } else {
-    const fallbackRatio = isSinglePageCropped ? SINGLE_PAGE_FALLBACK_RATIO : 800 / 540;
+    const fallbackRatio = isSinglePageCropped
+      ? ratioMetrics.singleAspectRatio
+      : ratioMetrics.fullAspectRatio;
     if (maxWidth / maxHeight > fallbackRatio) {
       height = maxHeight;
       width = height * fallbackRatio;
@@ -239,6 +243,8 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
 }) => {
   const { t } = useTranslation();
   const showSinglePageCover = useSettingsStore((state) => state.showSinglePageCover);
+  const coverAspectRatio = useSettingsStore((state) => state.coverAspectRatio);
+  const ratioMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
   const isDark = useIsDarkTheme();
   const isDesktopFullscreen = useDesktopFullscreen();
   const topInset = isTauri() && !isDesktopFullscreen ? TAURI_TITLEBAR_HEIGHT : 0;
@@ -284,6 +290,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
   const reducedMotionRef = useRef<boolean>(false);
   const topInsetRef = useRef<number>(topInset);
   const showSinglePageCoverRef = useRef<boolean>(showSinglePageCover);
+  const coverAspectRatioRef = useRef<CoverAspectRatio>(coverAspectRatio);
   const isSuspendedRef = useRef<boolean>(isSuspended);
   const onClosedRef = useRef(onClosed);
 
@@ -298,6 +305,10 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
   useEffect(() => {
     showSinglePageCoverRef.current = showSinglePageCover;
   }, [showSinglePageCover]);
+
+  useEffect(() => {
+    coverAspectRatioRef.current = coverAspectRatio;
+  }, [coverAspectRatio]);
 
   useEffect(() => {
     isSuspendedRef.current = isSuspended;
@@ -325,7 +336,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
   const isSpreadCover =
     effectiveNaturalWidth > 0 &&
     effectiveNaturalHeight > 0 &&
-    effectiveNaturalWidth / effectiveNaturalHeight > SPREAD_ASPECT_THRESHOLD;
+    effectiveNaturalWidth / effectiveNaturalHeight > ratioMetrics.spreadAspectThreshold;
   // 开启单页封面且为宽幅展开封套时，放大卡片同样保持单页正面展示
   const isSinglePageDisplay = Boolean(
     showSinglePageCover &&
@@ -338,11 +349,12 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
       if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return;
       const profile = extractCoverColorProfile(
         img,
-        isSinglePageDisplay ? 'front-right' : 'full'
+        isSinglePageDisplay ? 'front-right' : 'full',
+        coverAspectRatio
       );
       setColorProfile(profile);
     },
-    [isSinglePageDisplay]
+    [coverAspectRatio, isSinglePageDisplay]
   );
 
   // 封面地址或单页模式变化时同步提取封面主题色（命中已缓存图像时立即生效）
@@ -700,10 +712,12 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
     reducedMotionRef.current = isReduced;
     setIsReducedMotion(isReduced);
 
+    const initialRatio = coverAspectRatioRef.current;
+    const initialMetrics = getCoverRatioMetrics(initialRatio);
     const initialIsSpread =
       source.naturalWidth > 0 &&
       source.naturalHeight > 0 &&
-      source.naturalWidth / source.naturalHeight > SPREAD_ASPECT_THRESHOLD;
+      source.naturalWidth / source.naturalHeight > initialMetrics.spreadAspectThreshold;
     const initialSinglePage =
       showSinglePageCoverRef.current &&
       (source.isFrontCoverCropped || (Boolean(source.video.hasCover) && initialIsSpread));
@@ -717,7 +731,8 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
       source.naturalWidth,
       source.naturalHeight,
       Boolean(source.initialImageUrl || source.video.thumbnail),
-      initialSinglePage
+      initialSinglePage,
+      initialRatio
     );
     toRectRef.current = targetRect;
     syncCardSize(targetRect);
@@ -774,7 +789,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
     }
   }, [applySettledFrame, applyVisualFrame, closingMode, phase, side, source]);
 
-  // 若封面自然尺寸或单页展示状态在打开后更新，实时修正居中目标矩形
+  // 若封面自然尺寸、自定义封面比例或单页展示状态在打开后更新，实时修正居中目标矩形
   useEffect(() => {
     if (!source) return;
 
@@ -785,7 +800,8 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
       effectiveNaturalWidth,
       effectiveNaturalHeight,
       Boolean(coverUrl),
-      isSinglePageDisplay
+      isSinglePageDisplay,
+      coverAspectRatio
     );
     toRectRef.current = targetRect;
     syncCardSize(targetRect);
@@ -795,6 +811,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
     }
   }, [
     applySettledFrame,
+    coverAspectRatio,
     coverUrl,
     effectiveNaturalHeight,
     effectiveNaturalWidth,
@@ -816,7 +833,8 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
         effectiveNaturalWidth,
         effectiveNaturalHeight,
         Boolean(coverUrl),
-        isSinglePageDisplay
+        isSinglePageDisplay,
+        coverAspectRatio
       );
       toRectRef.current = targetRect;
       syncCardSize(targetRect);
@@ -829,6 +847,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, [
     applySettledFrame,
+    coverAspectRatio,
     coverUrl,
     effectiveNaturalHeight,
     effectiveNaturalWidth,

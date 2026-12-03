@@ -23,13 +23,95 @@ import { ThemeMode } from './types';
 let cachedPaperGrainDark: HTMLCanvasElement | null = null;
 let cachedPaperGrainLight: HTMLCanvasElement | null = null;
 
-/** 左内页可点击精选片段行的 2D Canvas 逻辑坐标热区（600x850 设计空间） */
+/** 左内页可点击精选片段行的 2D Canvas 逻辑坐标热区（自适应内页设计空间） */
 export interface LeftInsideClipHitRegion {
   clip: Clip;
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+/** 根据当前 3D 封面页宽高比派生的内页逻辑画布尺寸与排版坐标 */
+export interface BookPageLayout {
+  width: number;
+  height: number;
+  discCenterY: number;
+  discOuterRadius: number;
+  discRecessOffset: number;
+  discHoleRadius: number;
+  discHubRadius: number;
+  discMirrorRadius: number;
+  headerY: number;
+  footerY: number;
+  contentStartY: number;
+  contentMaxWidth: number;
+  clipLeftX: number;
+  clipRightX: number;
+  clipHitX: number;
+  clipHitWidth: number;
+}
+
+const DEFAULT_PAGE_ASPECT = BOOK_ANIM_CONFIG.canvas.width / BOOK_ANIM_CONFIG.canvas.height;
+const MAX_BOOK_TEXTURE_DIM = 2560;
+
+/**
+ * 依据 3D 单页封面宽高比（cardWidth / cardHeight）计算等比无形变的内页逻辑画布尺寸与排版坐标
+ * 始终保持画布宽高比与 3D 网格面严格一致，且 width >= 600、height >= 850，杜绝过宽或过窄时的挤压拉伸
+ * @param pageAspect 目标单页宽高比（默认使用 600 / 850）
+ */
+export function resolveBookPageLayout(pageAspect: number = DEFAULT_PAGE_ASPECT): BookPageLayout {
+  const { canvas: canvasCfg, disc } = BOOK_ANIM_CONFIG;
+  const baseW = canvasCfg.width;
+  const baseH = canvasCfg.height;
+  const safeAspect =
+    Number.isFinite(pageAspect) && pageAspect > 0
+      ? Math.min(3.2, Math.max(0.25, pageAspect))
+      : DEFAULT_PAGE_ASPECT;
+
+  let width: number;
+  let height: number;
+  if (Math.abs(safeAspect - DEFAULT_PAGE_ASPECT) < 0.005) {
+    width = baseW;
+    height = baseH;
+  } else if (safeAspect < DEFAULT_PAGE_ASPECT) {
+    width = baseW;
+    height = Math.round(baseW / safeAspect);
+  } else {
+    height = baseH;
+    width = Math.round(baseH * safeAspect);
+  }
+
+  const extraH = Math.max(0, height - baseH);
+  const discCenterY = Math.round(disc.centerY + extraH * 0.36);
+  const contentStartY = Math.round(582 + extraH * 0.52);
+  const headerY = 66;
+  const footerY = height - 52;
+  const contentMaxWidth = Math.min(width - 156, 600);
+  const clipListWidth = Math.min(width - 164, 540);
+  const clipLeftX = Math.round((width - clipListWidth) / 2);
+  const clipRightX = clipLeftX + clipListWidth;
+  const clipHitX = Math.max(48, clipLeftX - 10);
+  const clipHitWidth = Math.min(width - clipHitX * 2, clipListWidth + 20);
+
+  return {
+    width,
+    height,
+    discCenterY,
+    discOuterRadius: disc.outerRadius,
+    discRecessOffset: disc.recessOffset,
+    discHoleRadius: disc.holeRadius,
+    discHubRadius: disc.hubRadius,
+    discMirrorRadius: disc.mirrorRadius,
+    headerY,
+    footerY,
+    contentStartY,
+    contentMaxWidth,
+    clipLeftX,
+    clipRightX,
+    clipHitX,
+    clipHitWidth,
+  };
 }
 
 /** 左内页精选片段章节排版参数 */
@@ -46,33 +128,34 @@ interface LeftChaptersLayout {
 /**
  * 计算左内页精选片段章节的统一排版参数与可点击热区（绘制与 3D 射线拾取共享单一数据源）
  * @param movie 电影数据
+ * @param pageLayout 内页自适应排版尺寸
  */
-function resolveLeftChaptersLayout(movie: CoverflowMovie): LeftChaptersLayout | null {
+function resolveLeftChaptersLayout(
+  movie: CoverflowMovie,
+  pageLayout: BookPageLayout
+): LeftChaptersLayout | null {
   const sortedClips = Array.isArray(movie?.clips)
     ? [...movie.clips].sort((a, b) => a.startTime - b.startTime)
     : [];
   if (sortedClips.length === 0) return null;
 
-  const { width } = BOOK_ANIM_CONFIG.canvas;
   const description = (movie?.description ?? movie?.video?.description ?? '').trim();
   const hasDesc = description.length > 0;
 
-  const headerY = hasDesc ? 694 : 582;
-  const listStartY = hasDesc ? 722 : 620;
+  const headerY = hasDesc ? pageLayout.contentStartY + 112 : pageLayout.contentStartY;
+  const listStartY = hasDesc ? pageLayout.contentStartY + 140 : pageLayout.contentStartY + 38;
   const rowPitch = hasDesc ? 26 : 30;
   const maxRows = hasDesc ? 2 : 5;
   const visibleClips = sortedClips.slice(0, maxRows);
 
   // 为每行构造略微宽裕的水平与垂直点击热区，提升 3D 透视下鼠标点击命中率
-  const hitX = 72;
-  const hitWidth = width - hitX * 2;
   const hitRegions: LeftInsideClipHitRegion[] = visibleClips.map((clip, idx) => {
     const rowY = listStartY + idx * rowPitch;
     return {
       clip,
-      x: hitX,
+      x: pageLayout.clipHitX,
       y: rowY - rowPitch * 0.62,
-      width: hitWidth,
+      width: pageLayout.clipHitWidth,
       height: rowPitch,
     };
   });
@@ -89,17 +172,28 @@ function resolveLeftChaptersLayout(movie: CoverflowMovie): LeftChaptersLayout | 
 }
 
 /**
- * 获取左内页当前展示的精选片段可点击热区列表（600x850 设计空间）
+ * 获取左内页当前展示的精选片段可点击热区列表（与自适应内页画布坐标对齐）
  * @param movie 电影数据
+ * @param pageAspect 目标单页宽高比
  */
-export function getLeftInsideClipHitRegions(movie: CoverflowMovie): LeftInsideClipHitRegion[] {
-  return resolveLeftChaptersLayout(movie)?.hitRegions ?? [];
+export function getLeftInsideClipHitRegions(
+  movie: CoverflowMovie,
+  pageAspect: number = DEFAULT_PAGE_ASPECT
+): LeftInsideClipHitRegion[] {
+  const pageLayout = resolveBookPageLayout(pageAspect);
+  return resolveLeftChaptersLayout(movie, pageLayout)?.hitRegions ?? [];
 }
 
-// 按当前屏幕 DPR 自适应内页贴图超采样倍率（1x/2x 屏使用 2x，3x 屏保持 3x 上限）
-function getBookCanvasScale(): number {
+/**
+ * 按当前屏幕 DPR 与逻辑画布尺寸自适应内页贴图超采样倍率，同时限制单边像素上限以控制显存占用
+ * @param width 逻辑画布宽度
+ * @param height 逻辑画布高度
+ */
+function getBookCanvasScale(width: number, height: number): number {
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  return Math.min(BOOK_ANIM_CONFIG.canvas.scale, Math.max(2, Math.ceil(dpr)));
+  const desiredScale = Math.min(BOOK_ANIM_CONFIG.canvas.scale, Math.max(2, Math.ceil(dpr)));
+  const maxDim = Math.max(width, height, 1);
+  return Math.min(desiredScale, MAX_BOOK_TEXTURE_DIM / maxDim);
 }
 
 /**
@@ -314,7 +408,7 @@ function drawPageMicroHeader(
 
   const textW = ctx.measureText(text).width;
   const lineGap = 14;
-  const lineLen = 44;
+  const lineLen = Math.min(96, Math.max(44, Math.round(width * 0.073)));
 
   ctx.strokeStyle = palette.borderAccent;
   ctx.lineWidth = 0.8;
@@ -481,26 +575,25 @@ export function drawBookPageBase(
  * 呈现立体模压浅盆凹槽、丝缎哑光锥形光泽、同心微细音轨环、60 枚精密刻度、
  * 四向微菱形定位点、盲压环形典藏铭文及中央金属压合环与透空主轴孔
  * @param ctx 2D Canvas 上下文
- * @param width 画布宽度
+ * @param pageLayout 内页自适应排版尺寸
  * @param isDark 是否为暗色主题
  * @param palette 配色板
  * @param movie 电影数据
  */
 function drawLeftDiscRecess(
   ctx: CanvasRenderingContext2D,
-  width: number,
+  pageLayout: BookPageLayout,
   isDark: boolean,
   palette: BookThemePalette,
   movie: CoverflowMovie
 ): void {
-  const { disc } = BOOK_ANIM_CONFIG;
-  const cx = width / 2;
-  const cy = disc.centerY;
-  const R_outer = disc.outerRadius;
-  const R_recess = R_outer + disc.recessOffset;
-  const R_hole = disc.holeRadius;
-  const R_hub = disc.hubRadius;
-  const R_mirror = disc.mirrorRadius;
+  const cx = pageLayout.width / 2;
+  const cy = pageLayout.discCenterY;
+  const R_outer = pageLayout.discOuterRadius;
+  const R_recess = R_outer + pageLayout.discRecessOffset;
+  const R_hole = pageLayout.discHoleRadius;
+  const R_hub = pageLayout.discHubRadius;
+  const R_mirror = pageLayout.discMirrorRadius;
 
   ctx.save();
 
@@ -662,7 +755,7 @@ function drawLeftDiscRecess(
  * 绘制左页精选片段章节索引目录（蓝光典藏小册子风格）
  * @param ctx 2D Canvas 上下文
  * @param clips 片段数组（按起始时间排序）
- * @param width 画布宽度
+ * @param pageLayout 内页自适应排版尺寸
  * @param headerY 标题 Y 坐标
  * @param listStartY 列表首行 Y 坐标
  * @param rowPitch 行间距 (px)
@@ -672,16 +765,16 @@ function drawLeftDiscRecess(
 function drawLeftChaptersBlock(
   ctx: CanvasRenderingContext2D,
   clips: Clip[],
-  width: number,
+  pageLayout: BookPageLayout,
   headerY: number,
   listStartY: number,
   rowPitch: number,
   maxRows: number,
   palette: BookThemePalette
 ): void {
-  const cx = width / 2;
-  const leftX = 82;
-  const rightX = width - 82;
+  const cx = pageLayout.width / 2;
+  const leftX = pageLayout.clipLeftX;
+  const rightX = pageLayout.clipRightX;
   const visibleClips = clips.slice(0, maxRows);
   const overflowCount = clips.length - visibleClips.length;
 
@@ -985,15 +1078,18 @@ export function drawVerticalMetaBlock(
  * @param themeMode 当前主题模式
  * @param frontImage 正面封面原始图像（用于主题色提取）
  * @param paletteOverride 可选外部预计算主题配色板
+ * @param pageAspect 目标单页宽高比（与 3D 网格面保持一致以消除拉伸形变）
  */
 export function createLeftInsideCanvas(
   movie: CoverflowMovie,
   themeMode: ThemeMode,
   frontImage?: HTMLCanvasElement | HTMLImageElement,
-  paletteOverride?: BookThemePalette
+  paletteOverride?: BookThemePalette,
+  pageAspect: number = DEFAULT_PAGE_ASPECT
 ): HTMLCanvasElement {
-  const { width, height } = BOOK_ANIM_CONFIG.canvas;
-  const scale = getBookCanvasScale();
+  const pageLayout = resolveBookPageLayout(pageAspect);
+  const { width, height, contentStartY, contentMaxWidth } = pageLayout;
+  const scale = getBookCanvasScale(width, height);
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
@@ -1012,14 +1108,14 @@ export function createLeftInsideCanvas(
   drawBookPageBase(ctx, width, height, isDark, palette, 'left');
 
   // 2. 顶部极简眉标（与右页严格保持一致）
-  drawPageMicroHeader(ctx, width, 66, 'DIGITAL MASTER', palette);
+  drawPageMicroHeader(ctx, width, pageLayout.headerY, 'DIGITAL MASTER', palette);
 
   // 3. 上半区与右侧光盘严格对称的精致压印碟片凹槽
-  drawLeftDiscRecess(ctx, width, isDark, palette, movie);
+  drawLeftDiscRecess(ctx, pageLayout, isDark, palette, movie);
 
   // 4. 下半区内容自适应排版：简介 / 精选片段章节 / 典藏版权扉页（起点与右页标题水平对齐）
   const description = (movie?.description ?? movie?.video?.description ?? '').trim();
-  const chaptersLayout = resolveLeftChaptersLayout(movie);
+  const chaptersLayout = resolveLeftChaptersLayout(movie, pageLayout);
   const hasDesc = description.length > 0;
   const hasClips = Boolean(chaptersLayout);
 
@@ -1030,25 +1126,25 @@ export function createLeftInsideCanvas(
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textPrimary;
     ctx.font = `bold 14px ${FONT_SERIF}`;
-    ctx.fillText(synopsisTitle, cx, 582);
-    drawOrnamentalRule(ctx, cx, 593, 32, palette.borderAccent, false);
+    ctx.fillText(synopsisTitle, cx, contentStartY);
+    drawOrnamentalRule(ctx, cx, contentStartY + 11, 32, palette.borderAccent, false);
 
-    const lines = wrapCanvasText(ctx, description, 440, 3, 12.5, FONT_SERIF);
+    const lines = wrapCanvasText(ctx, description, contentMaxWidth, 3, 12.5, FONT_SERIF);
     ctx.font = `12.5px ${FONT_SERIF}`;
     ctx.fillStyle = palette.textBody;
     lines.forEach((line, index) => {
-      ctx.fillText(line, cx, 614 + index * 19.5);
+      ctx.fillText(line, cx, contentStartY + 32 + index * 19.5);
     });
     ctx.restore();
 
     // 区块分隔饰线
-    drawOrnamentalRule(ctx, cx, 670, 124, palette.border, true);
+    drawOrnamentalRule(ctx, cx, contentStartY + 88, 124, palette.border, true);
 
     // 精选片段章节目录
     drawLeftChaptersBlock(
       ctx,
       chaptersLayout.sortedClips,
-      width,
+      pageLayout,
       chaptersLayout.headerY,
       chaptersLayout.listStartY,
       chaptersLayout.rowPitch,
@@ -1062,14 +1158,14 @@ export function createLeftInsideCanvas(
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textPrimary;
     ctx.font = `bold 15px ${FONT_SERIF}`;
-    ctx.fillText(synopsisTitle, cx, 582);
-    drawOrnamentalRule(ctx, cx, 597, 40, palette.borderAccent, true);
+    ctx.fillText(synopsisTitle, cx, contentStartY);
+    drawOrnamentalRule(ctx, cx, contentStartY + 15, 40, palette.borderAccent, true);
 
-    const lines = wrapCanvasText(ctx, description, 438, 7, 13.5, FONT_SERIF);
+    const lines = wrapCanvasText(ctx, description, contentMaxWidth, 7, 13.5, FONT_SERIF);
     ctx.font = `13.5px ${FONT_SERIF}`;
     ctx.fillStyle = palette.textBody;
     lines.forEach((line, index) => {
-      ctx.fillText(line, cx, 626 + index * 23);
+      ctx.fillText(line, cx, contentStartY + 44 + index * 23);
     });
     ctx.restore();
   } else if (hasClips && chaptersLayout) {
@@ -1077,7 +1173,7 @@ export function createLeftInsideCanvas(
     drawLeftChaptersBlock(
       ctx,
       chaptersLayout.sortedClips,
-      width,
+      pageLayout,
       chaptersLayout.headerY,
       chaptersLayout.listStartY,
       chaptersLayout.rowPitch,
@@ -1088,12 +1184,12 @@ export function createLeftInsideCanvas(
     // 无简介且无片段时：优雅的典藏扉页铭文，杜绝大片空白
     ctx.save();
     ctx.textAlign = 'center';
-    drawOrnamentalRule(ctx, cx, 598, 44, palette.borderAccent, true);
+    drawOrnamentalRule(ctx, cx, contentStartY + 16, 44, palette.borderAccent, true);
 
     const titleLines = wrapCanvasText(
       ctx,
       movie.title || 'TIKCLIP',
-      420,
+      Math.min(contentMaxWidth, 460),
       2,
       18.5,
       FONT_SERIF,
@@ -1102,10 +1198,10 @@ export function createLeftInsideCanvas(
     ctx.font = `bold 18.5px ${FONT_SERIF}`;
     ctx.fillStyle = palette.textPrimary;
     titleLines.forEach((line, idx) => {
-      ctx.fillText(line, cx, 638 + idx * 26);
+      ctx.fillText(line, cx, contentStartY + 56 + idx * 26);
     });
 
-    const bottomAfterTitle = 638 + (titleLines.length - 1) * 26;
+    const bottomAfterTitle = contentStartY + 56 + (titleLines.length - 1) * 26;
     drawOrnamentalRule(ctx, cx, bottomAfterTitle + 24, 30, palette.border, false);
 
     const duration = movie.video?.duration ?? 0;
@@ -1121,7 +1217,7 @@ export function createLeftInsideCanvas(
   }
 
   // 5. 底部极简页脚
-  drawPageFooter(ctx, width, 798, 'TIKCLIP ARCHIVE', palette);
+  drawPageFooter(ctx, width, pageLayout.footerY, 'TIKCLIP ARCHIVE', palette);
 
   return canvas;
 }
@@ -1134,15 +1230,18 @@ export function createLeftInsideCanvas(
  * @param themeMode 当前主题模式
  * @param frontImage 正面封面原始图像（用于主题色提取）
  * @param paletteOverride 可选外部预计算主题配色板
+ * @param pageAspect 目标单页宽高比（与 3D 网格面保持一致以消除拉伸形变）
  */
 export function createRightInsideCanvas(
   movie: CoverflowMovie,
   themeMode: ThemeMode,
   frontImage?: HTMLCanvasElement | HTMLImageElement,
-  paletteOverride?: BookThemePalette
+  paletteOverride?: BookThemePalette,
+  pageAspect: number = DEFAULT_PAGE_ASPECT
 ): HTMLCanvasElement {
-  const { width, height } = BOOK_ANIM_CONFIG.canvas;
-  const scale = getBookCanvasScale();
+  const pageLayout = resolveBookPageLayout(pageAspect);
+  const { width, height, contentMaxWidth } = pageLayout;
+  const scale = getBookCanvasScale(width, height);
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
@@ -1155,18 +1254,17 @@ export function createRightInsideCanvas(
 
   const isDark = themeMode === 'dark';
   const palette = resolveBookPalette(themeMode, frontImage, paletteOverride);
-  const { disc } = BOOK_ANIM_CONFIG;
   const cx = width / 2;
-  const cy = disc.centerY;
-  const R_outer = disc.outerRadius;
-  const R_recess = R_outer + disc.recessOffset;
-  const R_hole = disc.holeRadius;
+  const cy = pageLayout.discCenterY;
+  const R_outer = pageLayout.discOuterRadius;
+  const R_recess = R_outer + pageLayout.discRecessOffset;
+  const R_hole = pageLayout.discHoleRadius;
 
   // 1. 精装内页基底（主题色、氛围柔光、特种纸纹、四角边框、左侧书脊阴影）
   drawBookPageBase(ctx, width, height, isDark, palette, 'right');
 
   // 2. 顶部极简眉标（与左页严格水平对齐）
-  drawPageMicroHeader(ctx, width, 66, 'DIGITAL MASTER', palette);
+  drawPageMicroHeader(ctx, width, pageLayout.headerY, 'DIGITAL MASTER', palette);
 
   // 3. 立体托盘塑料凹槽底座 (Sculpted Recessed Tray Socket)
   ctx.save();
@@ -1270,12 +1368,12 @@ export function createRightInsideCanvas(
   ctx.restore();
 
   // 7. 影片标题（自适应 1~2 行典藏排印，杜绝长标题裁切或撞边）
-  let cursorY = 582;
+  let cursorY = pageLayout.contentStartY;
   if (movie.title) {
     const titleLines = wrapCanvasText(
       ctx,
       movie.title.toUpperCase(),
-      448,
+      contentMaxWidth,
       2,
       20.5,
       FONT_SERIF,
@@ -1365,7 +1463,8 @@ export function createRightInsideCanvas(
       palette.textSecondary,
       palette.textPrimary,
       labelFontSize,
-      valueFontSize
+      valueFontSize,
+      contentMaxWidth
     );
     drawVerticalMetaBlock(
       ctx,
@@ -1377,7 +1476,8 @@ export function createRightInsideCanvas(
       palette.textSecondary,
       palette.textPrimary,
       labelFontSize,
-      valueFontSize
+      valueFontSize,
+      contentMaxWidth
     );
   } else if (hasActor) {
     drawVerticalMetaBlock(
@@ -1390,7 +1490,8 @@ export function createRightInsideCanvas(
       palette.textSecondary,
       palette.textPrimary,
       labelFontSize,
-      valueFontSize
+      valueFontSize,
+      contentMaxWidth
     );
   } else if (hasCategory) {
     drawVerticalMetaBlock(
@@ -1403,12 +1504,13 @@ export function createRightInsideCanvas(
       palette.textSecondary,
       palette.textPrimary,
       labelFontSize,
-      valueFontSize
+      valueFontSize,
+      contentMaxWidth
     );
   }
 
   // 10. 底部极简页脚（与左页严格保持一致）
-  drawPageFooter(ctx, width, 798, 'TIKCLIP ARCHIVE', palette);
+  drawPageFooter(ctx, width, pageLayout.footerY, 'TIKCLIP ARCHIVE', palette);
 
   return canvas;
 }

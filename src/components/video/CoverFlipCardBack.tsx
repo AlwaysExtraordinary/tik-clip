@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
 import { CoverCardBackPalette } from '@/components/coverflow/three/coverThemePalette';
 import { openExternalUrl } from '@/services/fileSystem/index';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import { parseTagList } from '@/utils/common';
 import { formatTime } from '@/utils/time';
 import { cn } from '@/utils/cn';
@@ -55,6 +57,8 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
   controlsVisible = true,
 }) => {
   const { t } = useTranslation();
+  const coverAspectRatio = useSettingsStore((state) => state.coverAspectRatio);
+  const ratioMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
 
   // 解析类别、演员与有效外链列表
   const categoriesList = useMemo(() => parseTagList(video.category), [video.category]);
@@ -79,12 +83,12 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
   const isCompactCard = cardSize.width < 420 || cardSize.height < 380;
   const showMiniCover = Boolean(coverUrl) && cardSize.height >= (useLandscapeSplit ? 340 : 380);
   // 与原封面保持完全一致的宽高比（cardSize 已按单页正面或完整封面原图尺寸精确计算）
-  const coverAspectRatio =
+  const coverAspectRatioValue =
     cardSize.width > 0 && cardSize.height > 0
       ? cardSize.width / cardSize.height
       : isSinglePageDisplay
-        ? 379.5 / 540
-        : 800 / 540;
+        ? ratioMetrics.singleAspectRatio
+        : ratioMetrics.fullAspectRatio;
 
   // 将提取的封面主题色映射为局部 CSS 变量，兼顾伪类 hover 与高可读性
   const themeStyle = useMemo(
@@ -395,8 +399,8 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
                   title={t('videos.flipToCover')}
                   aria-label={t('videos.flipToCover')}
                   style={{
-                    aspectRatio: `${coverAspectRatio}`,
-                    width: `min(100%, ${(176 * coverAspectRatio).toFixed(2)}px)`,
+                    aspectRatio: `${coverAspectRatioValue}`,
+                    width: `min(100%, ${(176 * coverAspectRatioValue).toFixed(2)}px)`,
                   }}
                   className="relative self-center overflow-hidden rounded-xl border border-(--cb-border) shadow-card shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--cb-accent)"
                 >
@@ -459,10 +463,10 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
                 title={t('videos.flipToCover')}
                 aria-label={t('videos.flipToCover')}
                 style={{
-                  aspectRatio: `${coverAspectRatio}`,
+                  aspectRatio: `${coverAspectRatioValue}`,
                   width: isSinglePageDisplay
-                    ? `min(${(82 * coverAspectRatio).toFixed(2)}px, 64px)`
-                    : `min(${(72 * coverAspectRatio).toFixed(2)}px, 96px)`,
+                    ? `min(${(82 * coverAspectRatioValue).toFixed(2)}px, 64px)`
+                    : `min(${(72 * coverAspectRatioValue).toFixed(2)}px, 96px)`,
                 }}
                 className="relative shrink-0 overflow-hidden rounded-lg border border-(--cb-border) shadow-subtle cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--cb-accent)"
               >

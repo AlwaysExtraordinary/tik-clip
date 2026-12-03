@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef } from 'react';
 import { Clip } from '@/types/clip';
+import { CoverAspectRatio } from '@/types/settings';
 import { CoverflowScene } from './three/coverflowScene';
 import { CoverflowMovie, ViewMode, ViewState } from './types';
 
@@ -13,6 +14,7 @@ interface CoverflowCanvasProps {
   showPreview?: boolean;
   loopScroll?: boolean;
   viewMode?: ViewMode;
+  coverAspectRatio?: CoverAspectRatio;
   className?: string;
 }
 
@@ -31,6 +33,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     showPreview,
     loopScroll,
     viewMode,
+    coverAspectRatio,
     className = '',
   }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -46,6 +49,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
   const showPreviewRef = useRef(showPreview);
   const loopScrollRef = useRef(loopScroll);
   const viewModeRef = useRef(viewMode);
+  const coverAspectRatioRef = useRef(coverAspectRatio);
 
   useEffect(() => {
     onMovieChangeRef.current = onMovieChange;
@@ -57,6 +61,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     showPreviewRef.current = showPreview;
     loopScrollRef.current = loopScroll;
     viewModeRef.current = viewMode;
+    coverAspectRatioRef.current = coverAspectRatio;
   });
 
   useEffect(() => {
@@ -76,6 +81,12 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
       sceneRef.current.setListViewMode(viewMode);
     }
   }, [viewMode]);
+
+  useEffect(() => {
+    if (sceneRef.current && coverAspectRatio) {
+      sceneRef.current.setCoverAspectRatio(coverAspectRatio);
+    }
+  }, [coverAspectRatio]);
 
   useEffect(() => {
     if (!canvasRef.current || !containerRef.current) return;
@@ -110,6 +121,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
 
     if (viewModeRef.current) {
       scene.setListViewMode(viewModeRef.current);
+    }
+
+    if (coverAspectRatioRef.current) {
+      scene.setCoverAspectRatio(coverAspectRatioRef.current);
     }
 
     sceneRef.current = scene;

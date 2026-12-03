@@ -8,8 +8,14 @@
 import * as THREE from 'three';
 import i18n from '@/i18n';
 import { Clip } from '@/types/clip';
+import {
+  CoverflowCardMetrics,
+  DEFAULT_COVER_ASPECT_RATIO,
+  getCoverflowCardMetrics,
+} from '@/utils/coverAspectRatio';
 import { CoverflowMovie } from '../types';
 import {
+  BookPageLayout,
   createClipHoverCanvas,
   createDiscCanvas,
   createDiscShadowCanvas,
@@ -18,8 +24,9 @@ import {
   createRightInsideCanvas,
   getLeftInsideClipHitRegions,
   LeftInsideClipHitRegion,
+  resolveBookPageLayout,
 } from './bookCanvasGenerators';
-import { BOOK_ANIM_CONFIG, CARD_CONFIG, REFLECTION_CONFIG } from './config';
+import { BOOK_ANIM_CONFIG, REFLECTION_CONFIG } from './config';
 import {
   BookThemePalette,
   createBookThemePalette,
@@ -67,6 +74,7 @@ interface OpenTargetPose {
 export class BookTransitionManager {
   private transitionState: BookTransitionState = 'idle';
   private hoverEffect = new DiscHoverEffect();
+  private cardMetrics: CoverflowCardMetrics = getCoverflowCardMetrics(DEFAULT_COVER_ASPECT_RATIO);
 
   // 播放前翻转回正面
   private preFlipStartTime = 0;
@@ -227,21 +235,58 @@ export class BookTransitionManager {
     return this.hoverEffect.hovered;
   }
 
-  // 计算实体光盘在 3D 空间中的世界半径
+  // 获取当前 3D 单页封面的实际宽高比
+  private getPageAspect(): number {
+    return this.cardMetrics.cardWidth / Math.max(this.cardMetrics.cardHeight, 0.001);
+  }
+
+  // 获取与当前 3D 封面比例严格匹配的内页逻辑画布布局参数
+  private getPageLayout(): BookPageLayout {
+    return resolveBookPageLayout(this.getPageAspect());
+  }
+
+  // 计算实体光盘在 3D 空间中的世界半径（与自适应内页画布圆盘凹槽 1:1 等比对齐）
   private getDiscRadius(): number {
-    const { disc: discCfg, canvas: canvasCfg } = BOOK_ANIM_CONFIG;
-    return (discCfg.outerRadius / canvasCfg.width) * CARD_CONFIG.width;
+    const pageLayout = this.getPageLayout();
+    const radiusByWidth = (pageLayout.discOuterRadius / pageLayout.width) * this.cardMetrics.cardWidth;
+    const radiusByHeight =
+      (pageLayout.discOuterRadius / pageLayout.height) * this.cardMetrics.cardHeight;
+    return Math.min(radiusByWidth, radiusByHeight);
   }
 
   // 计算窄屏模式下光盘完整滑出的目标 Y 坐标
   private getNarrowExitY(): number {
     const { narrow } = BOOK_ANIM_CONFIG;
-    return -CARD_CONFIG.height / 2 - this.getDiscRadius() - narrow.exitMargin;
+    return -this.cardMetrics.cardHeight / 2 - this.getDiscRadius() - narrow.exitMargin;
   }
 
   // 计算窄屏模式下光盘完全脱离封面底边时的中心 Y 坐标阈值
   private getNarrowClearY(): number {
-    return -CARD_CONFIG.height / 2 - this.getDiscRadius();
+    return -this.cardMetrics.cardHeight / 2 - this.getDiscRadius();
+  }
+
+  /**
+   * 更新书本装配体使用的卡片比例尺寸，重置进行中的展开并释放旧尺寸缓存几何体
+   * @param metrics 新的卡片尺寸配置
+   * @param selectedMesh 当前选中的卡片网格
+   * @param scene Three.js 场景对象
+   */
+  public setCardMetrics(
+    metrics: CoverflowCardMetrics,
+    selectedMesh: CardMesh | undefined,
+    scene: THREE.Scene
+  ): void {
+    this.reset(selectedMesh, scene);
+    this.invalidateTextureCache();
+    this.sharedTrayGeo?.dispose();
+    this.sharedTrayGeo = null;
+    this.sharedCoverGeo?.dispose();
+    this.sharedCoverGeo = null;
+    this.sharedDiscGeo?.dispose();
+    this.sharedDiscGeo = null;
+    this.sharedShadowGeo?.dispose();
+    this.sharedShadowGeo = null;
+    this.cardMetrics = metrics;
   }
 
   // 从选中卡片网格提取正面封面原始图像引用
@@ -290,6 +335,7 @@ export class BookTransitionManager {
       clipsCount,
       clipsSig,
       movie.textureUrl,
+      this.getPageAspect().toFixed(4),
       hasFrontImage ? '1' : '0',
     ].join('|');
   }
@@ -442,8 +488,15 @@ export class BookTransitionManager {
     }
 
     if (needInsidePages) {
+      const pageAspect = this.getPageAspect();
       if (!this.cachedRightTex) {
-        const rightInsideCanvas = createRightInsideCanvas(movie, themeMode, frontImage, palette);
+        const rightInsideCanvas = createRightInsideCanvas(
+          movie,
+          themeMode,
+          frontImage,
+          palette,
+          pageAspect
+        );
         const rightInsideTex = new THREE.CanvasTexture(rightInsideCanvas);
         rightInsideTex.colorSpace = THREE.SRGBColorSpace;
         rightInsideTex.generateMipmaps = false;
@@ -455,7 +508,13 @@ export class BookTransitionManager {
       }
 
       if (!this.cachedLeftTex) {
-        const leftInsideCanvas = createLeftInsideCanvas(movie, themeMode, frontImage, palette);
+        const leftInsideCanvas = createLeftInsideCanvas(
+          movie,
+          themeMode,
+          frontImage,
+          palette,
+          pageAspect
+        );
         const leftInsideTex = new THREE.CanvasTexture(leftInsideCanvas);
         leftInsideTex.colorSpace = THREE.SRGBColorSpace;
         leftInsideTex.generateMipmaps = false;
@@ -520,8 +579,15 @@ export class BookTransitionManager {
     if (isNarrow) return false;
 
     // 步骤 3：宽屏右侧内页托盘贴图
+    const pageAspect = this.getPageAspect();
     if (!this.cachedRightTex) {
-      const rightInsideCanvas = createRightInsideCanvas(movie, themeMode, frontImage, palette);
+      const rightInsideCanvas = createRightInsideCanvas(
+        movie,
+        themeMode,
+        frontImage,
+        palette,
+        pageAspect
+      );
       const rightInsideTex = new THREE.CanvasTexture(rightInsideCanvas);
       rightInsideTex.colorSpace = THREE.SRGBColorSpace;
       rightInsideTex.generateMipmaps = false;
@@ -535,7 +601,13 @@ export class BookTransitionManager {
 
     // 步骤 4：宽屏左侧内页衬纸贴图
     if (!this.cachedLeftTex) {
-      const leftInsideCanvas = createLeftInsideCanvas(movie, themeMode, frontImage, palette);
+      const leftInsideCanvas = createLeftInsideCanvas(
+        movie,
+        themeMode,
+        frontImage,
+        palette,
+        pageAspect
+      );
       const leftInsideTex = new THREE.CanvasTexture(leftInsideCanvas);
       leftInsideTex.colorSpace = THREE.SRGBColorSpace;
       leftInsideTex.generateMipmaps = false;
@@ -584,13 +656,13 @@ export class BookTransitionManager {
       // 窄屏：计算封面顶部至滑出光盘底部的整体跨度，使组合体在视口内舒适居中且不超出底边
       const exitY = this.getNarrowExitY();
       const discRadius = this.getDiscRadius();
-      const topLocalY = CARD_CONFIG.height / 2;
+      const topLocalY = this.cardMetrics.cardHeight / 2;
       const bottomLocalY = exitY - discRadius;
       const totalLocalHeight = topLocalY - bottomLocalY;
       const localCenterY = (topLocalY + bottomLocalY) / 2;
 
       const maxScaleByHeight = (visibleHeight * 0.84) / Math.max(totalLocalHeight, 1);
-      const maxScaleByWidth = (visibleWidth * 0.86) / CARD_CONFIG.width;
+      const maxScaleByWidth = (visibleWidth * 0.86) / this.cardMetrics.cardWidth;
       const targetScale = Math.min(baseScale, maxScaleByHeight, maxScaleByWidth);
       const targetY = camera.position.y - localCenterY * targetScale;
 
@@ -602,12 +674,12 @@ export class BookTransitionManager {
 
     // 宽屏：将双页展开后的整体视觉中心（局部 x = -0.5 * W）精准居中于屏幕中央 x = 0
     const maxRatio = BOOK_ANIM_CONFIG.wide.openMaxViewportRatio;
-    const maxScaleByWidth = (visibleWidth * maxRatio) / (CARD_CONFIG.width * 2);
-    const maxScaleByHeight = (visibleHeight * maxRatio) / CARD_CONFIG.height;
+    const maxScaleByWidth = (visibleWidth * maxRatio) / (this.cardMetrics.cardWidth * 2);
+    const maxScaleByHeight = (visibleHeight * maxRatio) / this.cardMetrics.cardHeight;
     const fitScale = Math.min(maxScaleByWidth, maxScaleByHeight);
     const targetScale = Math.min(baseScale * 1.02, fitScale);
 
-    const targetX = 0.5 * CARD_CONFIG.width * targetScale;
+    const targetX = 0.5 * this.cardMetrics.cardWidth * targetScale;
     const targetY = camera.position.y * 0.65;
 
     return {
@@ -658,7 +730,7 @@ export class BookTransitionManager {
     }
 
     if (parent) {
-      refMesh.position.set(0, -CARD_CONFIG.height - REFLECTION_CONFIG.gap, 0);
+      refMesh.position.set(0, -this.cardMetrics.cardHeight - REFLECTION_CONFIG.gap, 0);
       refMesh.rotation.set(0, 0, 0);
       refMesh.scale.set(1, 1, 1);
       refMesh.matrixAutoUpdate = false;
@@ -718,9 +790,7 @@ export class BookTransitionManager {
     discTex: THREE.CanvasTexture,
     renderer?: THREE.WebGLRenderer
   ): THREE.Mesh {
-    const W = CARD_CONFIG.width;
-    const { disc, canvas } = BOOK_ANIM_CONFIG;
-    const discDiameterWorld = ((2 * disc.outerRadius) / canvas.width) * W;
+    const discDiameterWorld = this.getDiscRadius() * 2;
     if (!this.sharedDiscGeo) {
       this.sharedDiscGeo = new THREE.PlaneGeometry(discDiameterWorld, discDiameterWorld);
     }
@@ -784,9 +854,9 @@ export class BookTransitionManager {
     renderer?: THREE.WebGLRenderer
   ): THREE.Group {
     const group = new THREE.Group();
-    const W = CARD_CONFIG.width;
-    const H = CARD_CONFIG.height;
-    const D = CARD_CONFIG.depth;
+    const W = this.cardMetrics.cardWidth;
+    const H = this.cardMetrics.cardHeight;
+    const D = this.cardMetrics.cardDepth;
     const coverThickness = BOOK_ANIM_CONFIG.thickness;
 
     const materials = selectedMesh ? (selectedMesh.material as THREE.Material[]) : [];
@@ -800,10 +870,12 @@ export class BookTransitionManager {
     this.bookRightInsideMat = null;
 
     const frontImage = this.extractFrontImage(selectedMesh);
+    const pageAspect = this.getPageAspect();
+    const pageLayout = resolveBookPageLayout(pageAspect);
     this.activeMovie = movie;
     this.activeFrontImage = frontImage;
     this.activeThemeMode = themeMode;
-    this.activeClipHitRegions = getLeftInsideClipHitRegions(movie);
+    this.activeClipHitRegions = getLeftInsideClipHitRegions(movie, pageAspect);
     this.hoveredClipId = null;
 
     this.ensureSharedTextures(renderer);
@@ -931,15 +1003,14 @@ export class BookTransitionManager {
     // 3. 独立 3D 实体光盘网格与柔和立体投影
     const discMesh = this.createDiscMesh(discTex, renderer);
     discMesh.renderOrder = 10;
-    const restY = (0.5 - BOOK_ANIM_CONFIG.disc.centerY / BOOK_ANIM_CONFIG.canvas.height) * H;
+    const restY = (0.5 - pageLayout.discCenterY / pageLayout.height) * H;
     const restZ = D / 2 - coverThickness + 0.003;
     this.bookDiscRestPos.set(0, restY, restZ);
     discMesh.position.copy(this.bookDiscRestPos);
 
     // 复用静态柔和投影几何体与径向渐变纹理
     if (!this.sharedShadowGeo) {
-      const discDiameterWorld =
-        ((2 * BOOK_ANIM_CONFIG.disc.outerRadius) / BOOK_ANIM_CONFIG.canvas.width) * W;
+      const discDiameterWorld = this.getDiscRadius() * 2;
       this.sharedShadowGeo = new THREE.PlaneGeometry(
         discDiameterWorld * 1.06,
         discDiameterWorld * 1.06
@@ -1380,7 +1451,7 @@ export class BookTransitionManager {
       return null;
     }
 
-    const { width, height } = BOOK_ANIM_CONFIG.canvas;
+    const { width, height } = this.getPageLayout();
     const canvasX = hit.uv.x * width;
     const canvasY = (1 - hit.uv.y) * height;
 
@@ -1414,9 +1485,9 @@ export class BookTransitionManager {
       return changed;
     }
 
-    const { width: canvasW, height: canvasH } = BOOK_ANIM_CONFIG.canvas;
-    const W = CARD_CONFIG.width;
-    const H = CARD_CONFIG.height;
+    const { width: canvasW, height: canvasH } = this.getPageLayout();
+    const W = this.cardMetrics.cardWidth;
+    const H = this.cardMetrics.cardHeight;
     const coverThickness = BOOK_ANIM_CONFIG.thickness;
 
     const centerX = region.x + region.width / 2;
@@ -1583,7 +1654,7 @@ export class BookTransitionManager {
         );
 
         // 光盘向下滑动到封面边缘时，给封面一个轻微向下的惯性位移然后平滑恢复
-        const coverBottomEdge = -CARD_CONFIG.height / 2;
+        const coverBottomEdge = -this.cardMetrics.cardHeight / 2;
         const discEdgeContactY = coverBottomEdge + this.getDiscRadius();
         if (this.narrowOpenInertiaStartTime === 0 && targetDiscY <= discEdgeContactY) {
           this.narrowOpenInertiaStartTime = now;
@@ -1786,7 +1857,7 @@ export class BookTransitionManager {
         );
 
         // 光盘向上滑动接触封面边缘时，给封面一个轻微向上的位移然后平滑恢复
-        const coverBottomEdge = -CARD_CONFIG.height / 2;
+        const coverBottomEdge = -this.cardMetrics.cardHeight / 2;
         const discTouchEdgeY = coverBottomEdge - this.getDiscRadius();
         if (
           this.narrowCloseInertiaStartTime === 0 &&
@@ -1859,7 +1930,8 @@ export class BookTransitionManager {
           this.fadingReflectionMesh.visible = true;
           this.fadingReflectionMesh.position.set(
             this.closeEndPos.x,
-            this.closeEndPos.y - (CARD_CONFIG.height + REFLECTION_CONFIG.gap) * this.closeEndScale,
+            this.closeEndPos.y -
+              (this.cardMetrics.cardHeight + REFLECTION_CONFIG.gap) * this.closeEndScale,
             this.closeEndPos.z
           );
           this.fadingReflectionMesh.rotation.set(0, 0, 0);
@@ -1876,7 +1948,8 @@ export class BookTransitionManager {
           this.fadingReflectionMesh.visible = true;
           this.fadingReflectionMesh.position.set(
             this.closeEndPos.x,
-            this.closeEndPos.y - (CARD_CONFIG.height + REFLECTION_CONFIG.gap) * this.closeEndScale,
+            this.closeEndPos.y -
+              (this.cardMetrics.cardHeight + REFLECTION_CONFIG.gap) * this.closeEndScale,
             this.closeEndPos.z
           );
           this.fadingReflectionMesh.rotation.set(0, 0, 0);

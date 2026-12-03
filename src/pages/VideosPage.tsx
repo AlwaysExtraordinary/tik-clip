@@ -14,11 +14,15 @@ import { hideVideoInDataJson, isTauri, openPathInOs } from '@/services/fileSyste
 import { ConfirmModal } from '@/components/general/ConfirmModal';
 import { VideoDetailsModal } from '@/components/video/VideoDetailsModal';
 import { cn } from '@/utils/cn';
+import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export const VideosPage: React.FC = () => {
   const { t } = useTranslation();
-  const { showSinglePageCover } = useSettingsStore();
+  const { showSinglePageCover, coverAspectRatio } = useSettingsStore();
+  const coverMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
+  const isPortraitGrid =
+    (showSinglePageCover ? coverMetrics.singleAspectRatio : coverMetrics.fullAspectRatio) < 1;
   const [videos, setVideos] = useState<Video[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const navigate = useNavigate();
@@ -429,7 +433,7 @@ export const VideosPage: React.FC = () => {
           <div
             className={cn(
               'grid gap-4 sm:gap-6 pb-8 transition-all duration-300',
-              showSinglePageCover
+              isPortraitGrid
                 ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7'
                 : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
             )}

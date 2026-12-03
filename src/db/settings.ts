@@ -6,10 +6,12 @@ import {
   SupportedLanguage,
   StartupPage,
   SidebarTabId,
+  CoverAspectRatio,
 } from '@/types/settings';
 import { DirectoryRef, isTauri } from '@/services/fileSystem/index';
 import { normalizeSidebarTabOrder, normalizeHiddenSidebarTabs } from '@/utils/constants';
 import { normalizeLightThemeId, normalizeDarkThemeId } from '@/utils/themes';
+import { normalizeCoverAspectRatio } from '@/utils/coverAspectRatio';
 
 // 存储键常量定义
 const KEY_THEME = 'theme';
@@ -19,6 +21,7 @@ const KEY_LANGUAGE = 'language';
 const KEY_STARTUP_PAGE = 'startupPage';
 const KEY_SIDEBAR_TAB_ORDER = 'sidebarTabOrder';
 const KEY_HIDDEN_SIDEBAR_TABS = 'hiddenSidebarTabs';
+const KEY_COVER_ASPECT_RATIO = 'coverAspectRatio';
 const KEY_DIR_HANDLE = 'videoDirectoryHandle';
 const KEY_DIR_PATH = 'videoDirectoryPath';
 const KEY_DIR_NAME = 'videoDirectoryName';
@@ -149,6 +152,27 @@ export async function setStoredHiddenSidebarTabs(hiddenTabs: SidebarTabId[]): Pr
   await db.settings.put({
     key: KEY_HIDDEN_SIDEBAR_TABS,
     value: normalizeHiddenSidebarTabs(hiddenTabs),
+  });
+}
+
+/**
+ * 获取本地存储的自定义封面比例设置
+ * @returns 规范化后的封面比例配置，未存储时返回 null
+ */
+export async function getStoredCoverAspectRatio(): Promise<CoverAspectRatio | null> {
+  const entry = await db.settings.get(KEY_COVER_ASPECT_RATIO);
+  if (entry?.value === undefined) return null;
+  return normalizeCoverAspectRatio(entry.value);
+}
+
+/**
+ * 保存自定义封面比例设置到本地数据库
+ * @param ratio 封面比例配置
+ */
+export async function setStoredCoverAspectRatio(ratio: CoverAspectRatio): Promise<void> {
+  await db.settings.put({
+    key: KEY_COVER_ASPECT_RATIO,
+    value: normalizeCoverAspectRatio(ratio),
   });
 }
 

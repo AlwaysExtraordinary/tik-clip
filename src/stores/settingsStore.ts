@@ -7,6 +7,7 @@ import {
   StartupPage,
   SidebarTabId,
   ClipTimerStyle,
+  CoverAspectRatio,
 } from '@/types/settings';
 import {
   getStoredTheme,
@@ -23,6 +24,8 @@ import {
   setStoredSidebarTabOrder,
   getStoredHiddenSidebarTabs,
   setStoredHiddenSidebarTabs,
+  getStoredCoverAspectRatio,
+  setStoredCoverAspectRatio,
 } from '@/db/settings';
 import {
   DEFAULT_SIDEBAR_TAB_ORDER,
@@ -36,6 +39,11 @@ import {
   normalizeDarkThemeId,
   normalizeLightThemeId,
 } from '@/utils/themes';
+import {
+  DEFAULT_COVER_ASPECT_RATIO,
+  isSameCoverAspectRatio,
+  normalizeCoverAspectRatio,
+} from '@/utils/coverAspectRatio';
 import i18n from '@/i18n';
 
 const STORAGE_KEY_THEME = 'tik_clip_theme';
@@ -44,11 +52,13 @@ const STORAGE_KEY_DARK_THEME = 'tik_clip_dark_theme';
 const STORAGE_KEY_SIDEBAR_TAB_ORDER = 'tik_clip_sidebar_tab_order';
 const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
 const STORAGE_KEY_CLIP_TIMER_STYLE = 'tik_clip_timer_style';
+const STORAGE_KEY_COVER_ASPECT_RATIO = 'tik_clip_cover_aspect_ratio';
 let hasThemeMutated = false;
 let hasLightThemeMutated = false;
 let hasDarkThemeMutated = false;
 let hasSidebarTabOrderMutated = false;
 let hasHiddenSidebarTabsMutated = false;
+let hasCoverAspectRatioMutated = false;
 
 // 从 localStorage 同步读取初始外观模式，避免启动闪烁
 const getInitialTheme = (): ThemeMode => {
@@ -115,6 +125,19 @@ const getInitialCoverflowLoopScroll = (): boolean => {
   } catch {
     return false;
   }
+};
+
+// 从 localStorage 同步读取初始自定义封面比例配置，避免启动首帧比例闪烁
+const getInitialCoverAspectRatio = (): CoverAspectRatio => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_COVER_ASPECT_RATIO);
+    if (saved) {
+      return normalizeCoverAspectRatio(JSON.parse(saved));
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return { ...DEFAULT_COVER_ASPECT_RATIO };
 };
 
 const getInitialSinglePageCover = (): boolean => {
@@ -207,6 +230,7 @@ interface SettingsState {
   showThumbnailPreview: boolean; //是否显示进度条缩略图
   showCoverflowPreview: boolean; //是否开启封面流展示预览
   coverflowLoopScroll: boolean; //是否开启封面流循环滚动
+  coverAspectRatio: CoverAspectRatio; //自定义封面比例（高度、宽度、单封面宽度）
   showSinglePageCover: boolean; //视频页是否显示正面单页封面
   clipsRandomVideoMode: boolean; //是否开启片段随机播放模式
   clipTimerStyle: ClipTimerStyle; //片段计时器样式（胶囊型 / 圆环形）
@@ -226,6 +250,8 @@ interface SettingsState {
   toggleShowCoverflowPreview: () => void;
   setCoverflowLoopScroll: (enabled: boolean) => void;
   toggleCoverflowLoopScroll: () => void;
+  setCoverAspectRatio: (ratio: CoverAspectRatio) => void;
+  resetCoverAspectRatio: () => void;
   setShowSinglePageCover: (show: boolean) => void;
   toggleShowSinglePageCover: () => void;
   setClipsRandomVideoMode: (enabled: boolean) => void;
@@ -236,6 +262,7 @@ interface SettingsState {
   initStartupPage: () => Promise<void>;
   initSidebarTabOrder: () => Promise<void>;
   initHiddenSidebarTabs: () => Promise<void>;
+  initCoverAspectRatio: () => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -250,6 +277,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   showThumbnailPreview: getInitialThumbnailPreview(),
   showCoverflowPreview: getInitialCoverflowPreview(),
   coverflowLoopScroll: getInitialCoverflowLoopScroll(),
+  coverAspectRatio: getInitialCoverAspectRatio(),
   showSinglePageCover: getInitialSinglePageCover(),
   clipsRandomVideoMode: getInitialClipsRandomVideoMode(),
   clipTimerStyle: getInitialClipTimerStyle(),
@@ -425,6 +453,36 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
       return { coverflowLoopScroll: next };
     }),
+  /**
+   * 设置自定义封面比例并同步持久化至 localStorage 与 Dexie
+   * @param ratio 封面比例配置
+   */
+  setCoverAspectRatio: (ratio) => {
+    const normalized = normalizeCoverAspectRatio(ratio);
+    if (isSameCoverAspectRatio(get().coverAspectRatio, normalized)) {
+      return;
+    }
+    hasCoverAspectRatioMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_COVER_ASPECT_RATIO, JSON.stringify(normalized));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ coverAspectRatio: normalized });
+    setStoredCoverAspectRatio(normalized).catch(console.error);
+  },
+  // 恢复默认封面比例配置
+  resetCoverAspectRatio: () => {
+    const defaultRatio = { ...DEFAULT_COVER_ASPECT_RATIO };
+    hasCoverAspectRatioMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_COVER_ASPECT_RATIO, JSON.stringify(defaultRatio));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ coverAspectRatio: defaultRatio });
+    setStoredCoverAspectRatio(defaultRatio).catch(console.error);
+  },
   setShowSinglePageCover: (show) => {
     try {
       localStorage.setItem('tik_clip_single_page_cover', String(show));
@@ -563,6 +621,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         // 忽略存储错误
       }
       set({ hiddenSidebarTabs: normalized, startupPage: validStartup });
+    } catch {
+      // 忽略错误，使用回退值
+    }
+  },
+  initCoverAspectRatio: async () => {
+    try {
+      const stored = await getStoredCoverAspectRatio();
+      if (!stored || hasCoverAspectRatioMutated) return;
+      try {
+        localStorage.setItem(STORAGE_KEY_COVER_ASPECT_RATIO, JSON.stringify(stored));
+      } catch {
+        // 忽略存储错误
+      }
+      set({ coverAspectRatio: stored });
     } catch {
       // 忽略错误，使用回退值
     }
