@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/utils/cn';
+import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export interface CoverPreviewTriggerPayload {
@@ -41,12 +42,14 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   onOpenCoverPreview,
 }) => {
   const { t } = useTranslation();
-  const { showSinglePageCover } = useSettingsStore();
+  const { showSinglePageCover, coverAspectRatio } = useSettingsStore();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(false);
-  const [isSpread, setIsSpread] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+
+  const coverMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
 
   // 懒加载观察器
   useEffect(() => {
@@ -71,7 +74,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   useEffect(() => {
     if (!isVisible || !thumbnailBlob) {
       setImageUrl(null);
-      setIsSpread(false);
+      setNaturalSize(null);
       return;
     }
 
@@ -83,8 +86,17 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
     };
   }, [thumbnailBlob, isVisible]);
 
+  // 依据自定义封面比例阈值动态判定原图是否为双页展开封套
+  const isSpread =
+    naturalSize !== null &&
+    naturalSize.height > 0 &&
+    naturalSize.width / naturalSize.height > coverMetrics.spreadAspectThreshold;
+
   // 判断是否应用 Coverflow 正面单页封面裁剪（开启单页封面、有真实封面且为展开图）
   const isFrontCoverCropped = showSinglePageCover && hasCover && isSpread;
+  const containerAspectRatio = showSinglePageCover
+    ? `${coverMetrics.singleWidth} / ${coverMetrics.height}`
+    : `${coverMetrics.width} / ${coverMetrics.height}`;
 
   /**
    * 点击右上角放大按钮：采集当前卡片几何位置与封面尺寸并触发 3D 翻转预览
@@ -116,6 +128,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
     <div
       ref={containerRef}
       aria-hidden={isPreviewing || undefined}
+      style={{ aspectRatio: containerAspectRatio }}
       className={cn(
         `bg-surface border-border shadow-subtle group/cover hover:shadow-card relative flex w-full
         cursor-pointer items-center justify-center overflow-hidden rounded-lg border
@@ -123,7 +136,6 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
         !isPreviewing && 'hover:-translate-y-1',
         // 放大预览期间原位置留白占位，不引起网格回流且无残留重影
         isPreviewing && 'opacity-0 pointer-events-none',
-        showSinglePageCover ? 'aspect-379.5/540' : 'aspect-800/540',
         className
       )}
     >
@@ -140,7 +152,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
           onLoad={(e) => {
             const img = e.currentTarget;
             if (img.naturalWidth && img.naturalHeight) {
-              setIsSpread(img.naturalWidth / img.naturalHeight > 1.25);
+              setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
             }
           }}
         />

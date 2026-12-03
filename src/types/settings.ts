@@ -14,6 +14,12 @@ export type SidebarTabId = '/clips' | '/videos' | '/coverflow';
 export type StartupPage = SidebarTabId;
 export type ClipTimerStyle = 'capsule' | 'ring';
 
+export interface CoverAspectRatio {
+  height: number;
+  width: number;
+  singleWidth: number;
+}
+
 export interface AppSettings {
   videoDirectoryName?: string;
   theme: ThemeMode;
@@ -24,6 +30,7 @@ export interface AppSettings {
   sidebarTabOrder?: SidebarTabId[];
   hiddenSidebarTabs?: SidebarTabId[];
   clipTimerStyle?: ClipTimerStyle;
+  coverAspectRatio?: CoverAspectRatio;
 }
 
 export interface StoredSettingsEntry {

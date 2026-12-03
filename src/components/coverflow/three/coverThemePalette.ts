@@ -5,6 +5,8 @@
  * 并基于深浅色模式与人眼色相感知亮度补偿，派生高对比度、低视觉疲劳的精装内页配色体系。
  */
 
+import { CoverAspectRatio } from '@/types/settings';
+import { DEFAULT_COVER_ASPECT_RATIO, getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import { BOOK_COLOR_CONFIG, getBookThemeColors } from './config';
 
 /** HSL 色彩三元组（h: 0~360, s: 0~100, l: 0~100） */
@@ -80,19 +82,17 @@ export interface CoverCardBackPalette {
   iconBtnBgHover: string;
 }
 
-// 采样离屏画布边长、色相分桶数与宽幅封套裁切参数（32x32 采样兼顾色准与毫秒级零卡顿）
+// 采样离屏画布边长与色相分桶数（32x32 采样兼顾色准与毫秒级零卡顿）
 const SAMPLE_SIZE = 32;
 const HUE_BUCKET_COUNT = 24;
-const SPREAD_ASPECT_THRESHOLD = 1.25;
-const COVER_SPINE_WIDTH_RATIO = 41 / 800;
 
-// 模块级复用离屏采样画布与 WeakMap 提取缓存（同一张封面按采样区域各自仅提取一次）
+// 模块级复用离屏采样画布与 WeakMap 提取缓存（同一张封面按采样区域与比例各自仅提取一次）
 let sharedSampleCanvas: HTMLCanvasElement | null = null;
 let sharedSampleCtx: CanvasRenderingContext2D | null = null;
 const profileCacheFull = new WeakMap<HTMLCanvasElement | HTMLImageElement, CoverColorProfile>();
 const profileCacheFrontRight = new WeakMap<
   HTMLCanvasElement | HTMLImageElement,
-  CoverColorProfile
+  Map<string, CoverColorProfile>
 >();
 
 // 数值范围钳制工具
@@ -202,18 +202,42 @@ function createNeutralProfile(warmthBias: number = 0): CoverColorProfile {
  * 结果基于源图像引用弱引用缓存，同封面同采样模式重复调用零计算开销
  * @param frontImage 封面图像元素或离屏 Canvas
  * @param sampleRegion 采样区域：full 为整图采样，front-right 为宽幅封套右半正页采样
+ * @param coverRatio 可选自定义封面比例配置
  * @returns 提取后的封面色彩画像
  */
 export function extractCoverColorProfile(
   frontImage?: HTMLCanvasElement | HTMLImageElement,
-  sampleRegion: CoverSampleRegion = 'full'
+  sampleRegion: CoverSampleRegion = 'full',
+  coverRatio: CoverAspectRatio = DEFAULT_COVER_ASPECT_RATIO
 ): CoverColorProfile {
   if (!frontImage) {
     return createNeutralProfile(0);
   }
 
-  const cache = sampleRegion === 'front-right' ? profileCacheFrontRight : profileCacheFull;
-  const cached = cache.get(frontImage);
+  const ratioMetrics = getCoverRatioMetrics(coverRatio);
+  const ratioCacheKey = `${ratioMetrics.frontWidthRatio.toFixed(4)}:${ratioMetrics.spreadAspectThreshold.toFixed(4)}`;
+
+  const getCachedProfile = (): CoverColorProfile | undefined => {
+    if (sampleRegion === 'front-right') {
+      return profileCacheFrontRight.get(frontImage)?.get(ratioCacheKey);
+    }
+    return profileCacheFull.get(frontImage);
+  };
+
+  const setCachedProfile = (profile: CoverColorProfile): void => {
+    if (sampleRegion === 'front-right') {
+      let byRatio = profileCacheFrontRight.get(frontImage);
+      if (!byRatio) {
+        byRatio = new Map();
+        profileCacheFrontRight.set(frontImage, byRatio);
+      }
+      byRatio.set(ratioCacheKey, profile);
+    } else {
+      profileCacheFull.set(frontImage, profile);
+    }
+  };
+
+  const cached = getCachedProfile();
   if (cached) {
     return cached;
   }
@@ -239,10 +263,10 @@ export function extractCoverColorProfile(
       sampleRegion === 'front-right' &&
       srcW > 0 &&
       srcH > 0 &&
-      srcW / srcH > SPREAD_ASPECT_THRESHOLD
+      srcW / srcH > ratioMetrics.spreadAspectThreshold
     ) {
       // 单页封面模式下仅采样宽幅封套右半正页区域，与实际展示画面主色保持一致
-      const frontWidth = srcW * ((1 - COVER_SPINE_WIDTH_RATIO) / 2);
+      const frontWidth = srcW * ratioMetrics.frontWidthRatio;
       const sourceX = Math.max(0, srcW - frontWidth);
       ctx.drawImage(frontImage, sourceX, 0, frontWidth, srcH, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
     } else {
@@ -251,7 +275,7 @@ export function extractCoverColorProfile(
     data = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
   } catch {
     const fallback = createNeutralProfile(0);
-    cache.set(frontImage, fallback);
+    setCachedProfile(fallback);
     return fallback;
   }
 
@@ -318,7 +342,7 @@ export function extractCoverColorProfile(
   const chromaticRatio = totalWeight > 0 ? chromaticWeight / totalWeight : 0;
   if (chromaticRatio < 0.06) {
     const neutral = createNeutralProfile(totalWeight > 0 ? warmthSum / totalWeight : 0);
-    cache.set(frontImage, neutral);
+    setCachedProfile(neutral);
     return neutral;
   }
 
@@ -333,7 +357,7 @@ export function extractCoverColorProfile(
 
   if (rankedBuckets.length === 0) {
     const neutral = createNeutralProfile(totalWeight > 0 ? warmthSum / totalWeight : 0);
-    cache.set(frontImage, neutral);
+    setCachedProfile(neutral);
     return neutral;
   }
 
@@ -356,7 +380,7 @@ export function extractCoverColorProfile(
     accent,
     isNeutral: false,
   };
-  cache.set(frontImage, profile);
+  setCachedProfile(profile);
   return profile;
 }
 

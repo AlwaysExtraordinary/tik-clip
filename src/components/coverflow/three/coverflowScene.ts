@@ -7,14 +7,21 @@
 
 import * as THREE from 'three';
 import { Clip } from '@/types/clip';
+import { CoverAspectRatio } from '@/types/settings';
 import { Video } from '@/types/video';
+import {
+  CoverflowCardMetrics,
+  DEFAULT_COVER_ASPECT_RATIO,
+  getCoverflowCardMetrics,
+  isSameCoverAspectRatio,
+  normalizeCoverAspectRatio,
+} from '@/utils/coverAspectRatio';
 import { CoverflowMovie, VIEW_STATES, ViewMode, ViewState } from '../types';
 import { BookTransitionManager } from './bookTransitionManager';
 import { CardManager } from './cardManager';
 import {
   BOUNCE_CONFIG,
   CAMERA_CONFIG,
-  CARD_CONFIG,
   LERP_CONFIG,
   SCROLL_CONFIG,
   THEME_CONFIG,
@@ -55,6 +62,7 @@ export class CoverflowScene {
   // 子系统管理器
   private cardManager: CardManager;
   private bookTransitionManager: BookTransitionManager;
+  private cardMetrics: CoverflowCardMetrics = getCoverflowCardMetrics(DEFAULT_COVER_ASPECT_RATIO);
 
   // 主题与场景背景色
   private bgColorDark = new THREE.Color(THEME_CONFIG.bgColorDark);
@@ -173,7 +181,7 @@ export class CoverflowScene {
     this.onCoverOpenChange = onCoverOpenChange;
     this.onPlayClip = onPlayClip;
 
-    this.cardManager = new CardManager();
+    this.cardManager = new CardManager(this.cardMetrics);
     this.bookTransitionManager = new BookTransitionManager();
     this.bookTransitionManager.onCoverStateChange = (isOpen) => {
       this.onCoverOpenChange?.(isOpen);
@@ -311,6 +319,104 @@ export class CoverflowScene {
   }
 
   /**
+   * 更新自定义封面比例配置，重建 3D 卡片几何体与纹理并刷新布局
+   * @param ratio 自定义封面比例配置
+   */
+  public setCoverAspectRatio(ratio: CoverAspectRatio): void {
+    const normalized = normalizeCoverAspectRatio(ratio);
+    if (isSameCoverAspectRatio(this.cardMetrics.aspectRatio, normalized)) {
+      return;
+    }
+
+    const nextMetrics = getCoverflowCardMetrics(normalized);
+    const existingMovies = [...this.cardManager.getMovies()];
+    const preservedIndex = this.selectedIndex;
+    const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
+
+    this.cancelBookPrewarm();
+    this.cardMetrics = nextMetrics;
+    this.bookTransitionManager.setCardMetrics(nextMetrics, selectedMesh, this.scene);
+    this.cardManager.setCardMetrics(nextMetrics);
+
+    if (existingMovies.length > 0) {
+      void this.rebuildMoviesForMetrics(existingMovies, preservedIndex);
+    } else {
+      this.requestRender();
+    }
+  }
+
+  /**
+   * 按最新卡片几何比例重建当前已加载电影列表的 3D 网格与纹理，并尽量保持当前选中项与视图状态
+   * @param movieList 当前电影数据列表
+   * @param preservedIndex 需保持的选中索引
+   */
+  private async rebuildMoviesForMetrics(
+    movieList: CoverflowMovie[],
+    preservedIndex: number
+  ): Promise<void> {
+    const sessionId = ++this.currentLoadSession;
+    const meshes: (CardMesh | null)[] = new Array(movieList.length);
+    const newlyCreatedMeshes: CardMesh[] = [];
+    const BATCH_SIZE = 6;
+
+    for (let i = 0; i < movieList.length; i += BATCH_SIZE) {
+      if (this.isDestroyed || this.currentLoadSession !== sessionId) {
+        this.cardManager.disposeMeshList(newlyCreatedMeshes);
+        return;
+      }
+
+      const batch = movieList.slice(i, i + BATCH_SIZE);
+      const batchMeshes = await Promise.all(
+        batch.map((movie, batchOffset) =>
+          this.cardManager.createAndCacheCardMesh(movie, i + batchOffset)
+        )
+      );
+
+      if (this.isDestroyed || this.currentLoadSession !== sessionId) {
+        this.cardManager.disposeMeshList(newlyCreatedMeshes);
+        this.cardManager.disposeMeshList(batchMeshes.filter(Boolean) as CardMesh[]);
+        return;
+      }
+
+      batchMeshes.forEach((mesh, batchIdx) => {
+        if (mesh) {
+          meshes[i + batchIdx] = mesh;
+          newlyCreatedMeshes.push(mesh);
+        }
+      });
+    }
+
+    if (this.isDestroyed || this.currentLoadSession !== sessionId) {
+      this.cardManager.disposeMeshList(newlyCreatedMeshes);
+      return;
+    }
+
+    const finalMeshes: CardMesh[] = [];
+    const finalMovies: CoverflowMovie[] = [];
+    meshes.forEach((mesh, idx) => {
+      if (mesh) {
+        finalMeshes.push(mesh);
+        finalMovies.push(movieList[idx]);
+      }
+    });
+
+    this.cardManager.mountCards(finalMovies, finalMeshes, this.scene);
+
+    const safeIdx =
+      finalMeshes.length > 0 ? Math.max(0, Math.min(finalMeshes.length - 1, preservedIndex)) : 0;
+    this.selectedIndex = safeIdx;
+    if (this.state === VIEW_STATES.LIST) {
+      this.scrollIndex = safeIdx;
+      this.targetScrollIndex = safeIdx;
+      this.scrollVelocity = 0;
+    }
+
+    this.updateCardPositions(true);
+    this.emitCurrentMovieChange();
+    this.requestRender();
+  }
+
+  /**
    * 设置是否开启封面流循环滚动模式
    * @param enabled 是否开启循环滚动
    */
@@ -344,12 +450,14 @@ export class CoverflowScene {
   // 获取当前列表视图模式下的卡片间距
   private getCurrentListSpacing(): number {
     if (this.listViewMode === 'front') {
-      return this.isMobile ? CARD_CONFIG.spacingFront - 0.3 : CARD_CONFIG.spacingFront;
+      return this.isMobile ? this.cardMetrics.spacingFront - 0.3 : this.cardMetrics.spacingFront;
     }
     if (this.listViewMode === 'vertical') {
-      return this.isMobile ? CARD_CONFIG.spacingVertical * 0.85 : CARD_CONFIG.spacingVertical;
+      return this.isMobile
+        ? this.cardMetrics.spacingVertical * 0.85
+        : this.cardMetrics.spacingVertical;
     }
-    return this.isMobile ? CARD_CONFIG.spacingAngled * 0.85 : CARD_CONFIG.spacingAngled;
+    return this.isMobile ? this.cardMetrics.spacingAngled * 0.85 : this.cardMetrics.spacingAngled;
   }
 
   /**
@@ -371,7 +479,7 @@ export class CoverflowScene {
    */
   private getLoopPeriod(count: number, spacing: number): number {
     const visibleWidth = this.getVisibleHalfWidthAtZ(0) * 2;
-    const minWorldSpan = visibleWidth + CARD_CONFIG.width * 2;
+    const minWorldSpan = visibleWidth + this.cardMetrics.cardWidth * 2;
     return Math.max(count, minWorldSpan / Math.max(spacing, 0.1));
   }
 
@@ -1627,9 +1735,11 @@ export class CoverflowScene {
         : this.listViewMode === 'front'
           ? 0
           : Math.PI / 3.2;
-    const expandedSpacing = this.isMobile ? CARD_CONFIG.spacing * 0.85 : CARD_CONFIG.spacing;
+    const expandedSpacing = this.isMobile
+      ? this.cardMetrics.spacing * 0.85
+      : this.cardMetrics.spacing;
     const visibleHalfWidthAt0 = this.getVisibleHalfWidthAtZ(0);
-    const cullHalfWidth = this.getVisibleHalfWidthAtZ(-1.5) + CARD_CONFIG.width * 1.5;
+    const cullHalfWidth = this.getVisibleHalfWidthAtZ(-1.5) + this.cardMetrics.cardWidth * 1.5;
 
     let detailTargetX = 0;
     let detailTargetY = 0;
@@ -1641,31 +1751,39 @@ export class CoverflowScene {
       detailTargetZ = this.isMobile ? 3.5 : 3.6;
       detailTargetScale = this.isMobile ? 0.76 : 0.92;
 
-      if (!this.isMobile && this.canvas) {
+      if (this.canvas) {
         const width =
           this.viewportWidth || this.cachedCanvasRect?.width || window.innerWidth;
-        const panelWidth = 344;
-
-        const centerOffsetPx = panelWidth / 2;
-        const ndcX = centerOffsetPx / (width / 2);
-
         const camZ = this.cameraTargetZ || this.camera.position.z;
         const dist = Math.max(camZ - detailTargetZ, 1.0);
         const fovRad = (this.camera.fov * Math.PI) / 180;
         const visibleHalfWidth = dist * Math.tan(fovRad / 2) * this.camera.aspect;
-        detailTargetX = Math.max(0.6, Math.min(ndcX * visibleHalfWidth, 2.6));
 
-        const baseDist = CAMERA_CONFIG.baseZ - 3.6;
-        const zoomRatio = dist / baseDist;
-        const compensatedScale = 0.92 * Math.min(Math.sqrt(zoomRatio), 1.25);
-
-        const cardPixelWidth =
-          ((CARD_CONFIG.width * compensatedScale) / (2 * visibleHalfWidth)) * width;
-        const maxAllowedWidth = (width - panelWidth) * 0.75;
-        if (cardPixelWidth > maxAllowedWidth && cardPixelWidth > 0) {
-          detailTargetScale = compensatedScale * (maxAllowedWidth / cardPixelWidth);
+        if (this.isMobile) {
+          const cardPixelWidth =
+            ((this.cardMetrics.cardWidth * detailTargetScale) / (2 * visibleHalfWidth)) * width;
+          const maxAllowedWidth = width * 0.82;
+          if (cardPixelWidth > maxAllowedWidth && cardPixelWidth > 0) {
+            detailTargetScale = detailTargetScale * (maxAllowedWidth / cardPixelWidth);
+          }
         } else {
-          detailTargetScale = compensatedScale;
+          const panelWidth = 344;
+          const centerOffsetPx = panelWidth / 2;
+          const ndcX = centerOffsetPx / (width / 2);
+          detailTargetX = Math.max(0.6, Math.min(ndcX * visibleHalfWidth, 2.6));
+
+          const baseDist = CAMERA_CONFIG.baseZ - 3.6;
+          const zoomRatio = dist / baseDist;
+          const compensatedScale = 0.92 * Math.min(Math.sqrt(zoomRatio), 1.25);
+
+          const cardPixelWidth =
+            ((this.cardMetrics.cardWidth * compensatedScale) / (2 * visibleHalfWidth)) * width;
+          const maxAllowedWidth = (width - panelWidth) * 0.75;
+          if (cardPixelWidth > maxAllowedWidth && cardPixelWidth > 0) {
+            detailTargetScale = compensatedScale * (maxAllowedWidth / cardPixelWidth);
+          } else {
+            detailTargetScale = compensatedScale;
+          }
         }
       }
 
@@ -1729,12 +1847,12 @@ export class CoverflowScene {
           targetScale = this.isMobile ? 1.0 : 1.15;
           targetRotY = !this.isZoomDragging ? (this.isFlipped ? Math.PI : 0) : mesh.targetRotationY;
         } else if (expandedRel < 0) {
-          targetX = expandedRel * expandedSpacing - 2.8;
+          targetX = expandedRel * expandedSpacing - this.cardMetrics.expandedOffset;
           targetZ = -1.2;
           targetRotY = Math.PI / 2.8;
           targetScale = 0.9;
         } else {
-          targetX = expandedRel * expandedSpacing + 2.8;
+          targetX = expandedRel * expandedSpacing + this.cardMetrics.expandedOffset;
           targetZ = -1.2;
           targetRotY = Math.PI / 3.5;
           targetScale = 0.9;
@@ -1855,7 +1973,7 @@ export class CoverflowScene {
 
         if (hasWrapped || isHiddenDetailCrossSide) {
           // 跨状态或环形对极回绕的卡片直接从对应侧视口外切入，避免后台跨屏飞越残影
-          const offscreenEdgeX = this.getVisibleHalfWidthAtZ(targetZ) + CARD_CONFIG.width;
+          const offscreenEdgeX = this.getVisibleHalfWidthAtZ(targetZ) + this.cardMetrics.cardWidth;
           const enterFromRight = hasWrapped ? relWrapDiff > 0 : targetX > 0;
           mesh.position.x = enterFromRight
             ? Math.max(targetX, offscreenEdgeX)
@@ -2089,7 +2207,7 @@ export class CoverflowScene {
     const isDetailState = this.state === VIEW_STATES.DETAIL;
     const cullHalfWidth = isDetailState
       ? 0
-      : this.getVisibleHalfWidthAtZ(-1.5) + CARD_CONFIG.width * 1.5;
+      : this.getVisibleHalfWidthAtZ(-1.5) + this.cardMetrics.cardWidth * 1.5;
 
     for (let i = 0; i < meshes.length; i++) {
       const mesh = meshes[i];

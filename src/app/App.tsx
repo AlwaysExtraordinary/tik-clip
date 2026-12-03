@@ -19,13 +19,21 @@ export const App: React.FC = () => {
   const initStartupPage = useSettingsStore((state) => state.initStartupPage);
   const initSidebarTabOrder = useSettingsStore((state) => state.initSidebarTabOrder);
   const initHiddenSidebarTabs = useSettingsStore((state) => state.initHiddenSidebarTabs);
+  const initCoverAspectRatio = useSettingsStore((state) => state.initCoverAspectRatio);
 
   useEffect(() => {
     initLanguage();
     initStartupPage();
     initSidebarTabOrder();
     initHiddenSidebarTabs();
-  }, [initLanguage, initStartupPage, initSidebarTabOrder, initHiddenSidebarTabs]);
+    initCoverAspectRatio();
+  }, [
+    initLanguage,
+    initStartupPage,
+    initSidebarTabOrder,
+    initHiddenSidebarTabs,
+    initCoverAspectRatio,
+  ]);
 
   return <RouterProvider router={router} />;
 };
