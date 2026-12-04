@@ -94,7 +94,7 @@ export const SettingsModal: React.FC = () => {
           scroll="inside"
           className={cn('w-full p-0 sm:w-full sm:p-6', inTauri && 'pt-8 sm:pt-12')}
         >
-          <Modal.Dialog className="w-full h-full max-w-none max-h-full rounded-none border-0 shadow-none p-0 bg-surface text-foreground flex flex-col overflow-hidden sm:max-w-[740px] sm:h-[min(580px,100%)] sm:rounded-3xl sm:border sm:border-border sm:shadow-floating">
+          <Modal.Dialog className="w-full h-full max-w-none max-h-full rounded-none border-0 shadow-none p-0 bg-surface text-foreground flex flex-col overflow-hidden sm:max-w-185 sm:h-[min(580px,100%)] sm:rounded-3xl sm:border sm:border-border sm:shadow-floating">
             {isCompact ? (
               /* 窄屏 (<sm)：全屏分层级视图，共用固定高度顶栏确保右上角关闭按钮位置完全一致 */
               <div className="flex flex-col flex-1 min-h-0">

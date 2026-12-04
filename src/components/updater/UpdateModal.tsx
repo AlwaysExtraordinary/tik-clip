@@ -56,9 +56,7 @@ export const UpdateModal: React.FC = () => {
             {/* 头部：应用图标、标题与版本号对比 */}
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="size-10 rounded-xl overflow-hidden shadow-subtle shrink-0">
-                  <BrandLogo variant="icon" className="size-full" />
-                </div>
+                <BrandLogo variant="icon" className="size-10 shrink-0" />
                 <div className="flex flex-col min-w-0">
                   <Modal.Heading className="text-base font-semibold text-foreground truncate">
                     {t('updater.modalTitle')}
@@ -168,11 +166,7 @@ export const UpdateModal: React.FC = () => {
                 </Button>
               ) : status === 'installing' ? (
                 <Button size="sm" variant="primary" isDisabled>
-                  <Icon
-                    icon="lucide:loader-2"
-                    className="size-4 animate-spin"
-                    aria-hidden="true"
-                  />
+                  <Icon icon="lucide:loader-2" className="size-4 animate-spin" aria-hidden="true" />
                   <span>{t('updater.installing')}</span>
                 </Button>
               ) : status === 'ready' ? (
