@@ -1,7 +1,7 @@
 {
   "nav": {
     "clips": "クリップ",
-    "videos": "動画",
+    "videos": "ライブラリ",
     "coverflow": "カバーフロー",
     "settings": "設定",
     "collapseSidebar": "サイドバーを折りたたむ",
@@ -51,8 +51,8 @@
     "tabGeneral": "一般",
     "tabClips": "クリップ",
     "tabPlayback": "再生",
-    "tabCoverflow": "カバース",
-    "tabAbout": "このアプリについて",
+    "tabCoverflow": "カバーフロー",
+    "tabAbout": "情報",
     "clipsRandomMode": "クリップランダム再生モード",
     "clipsRandomModeDesc": "オンにすると、作成済みクリップではなく動画ライブラリからランダムに動画と再生位置を選んで再生します",
     "clipTimerStyle": "タイマースタイル",

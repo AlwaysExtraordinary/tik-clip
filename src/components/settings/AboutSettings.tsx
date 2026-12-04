@@ -122,13 +122,11 @@ export const AboutSettings: React.FC = () => {
         variant="secondary"
         className="rounded-2xl border border-border/70 p-6 flex flex-col items-center text-center gap-3"
       >
-        <div className="size-16 rounded-2xl overflow-hidden shadow-card shrink-0">
-          <BrandLogo variant="icon" className="size-full" />
-        </div>
+        <BrandLogo variant="icon" className="size-16 shrink-0" />
 
         <div className="flex flex-col items-center gap-1.5">
           <div className="flex items-center gap-2">
-            <h4 className="text-lg font-bold tracking-tight text-foreground">TikClip</h4>
+            <h4 className="text-lg font-bold tracking-tight text-accent">TikClip</h4>
             <Chip size="sm" variant="soft" color="default" className="tabular-nums">
               {`v${currentVersion}`}
             </Chip>

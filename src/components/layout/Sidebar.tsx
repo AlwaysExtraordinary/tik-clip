@@ -193,13 +193,12 @@ const NavTab: React.FC<NavTabProps> = ({
         onClick={onClick}
         className={({ isActive }) =>
           cn(
-            'w-full py-2.5 px-3 rounded-xl flex items-center justify-start gap-2.5 text-sm bg-background transition-[color] duration-150',
-            'group-hover:bg-surface active:bg-surface-hover',
+            'w-full py-2.5 px-3 rounded-xl flex items-center justify-start gap-2.5 text-sm transition-colors duration-150',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
             action && 'pr-9',
             isActive
-              ? 'text-accent font-semibold'
-              : 'text-foreground/75 font-medium group-hover:text-foreground',
+              ? 'bg-accent/15 text-accent font-semibold group-hover:bg-accent/20 active:bg-accent/25'
+              : 'bg-transparent text-foreground/75 font-medium group-hover:bg-surface group-hover:text-foreground active:bg-surface-hover',
             className
           )
         }
