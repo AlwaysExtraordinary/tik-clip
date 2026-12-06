@@ -43,7 +43,7 @@ interface ClipsFeedState {
   requestPlayClip: (clipId: string) => void;
   markPlayClipHandled: (id: number) => void;
   resetFilters: () => void;
-  resetFeed: () => void;
+  resetFeed: (feedMode?: ClipsFeedMode | null) => void;
 }
 
 export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
@@ -118,7 +118,11 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
       selectedCategory: null,
       selectedActor: null,
     }),
-  resetFeed: () =>
+  /**
+   * 重置片段流运行时状态与洗牌队列
+   * @param nextFeedMode 重置后同步写入的播放模式（默认 null）
+   */
+  resetFeed: (nextFeedMode = null) =>
     set((state) => {
       if (
         state.currentShuffleItem === null &&
@@ -130,13 +134,14 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
         state.selectedCategory === null &&
         state.selectedActor === null &&
         state.allItems.length === 0 &&
-        state.feedMode === null &&
+        state.feedMode === nextFeedMode &&
         state.shuffleQueue.totalCount === 0
       ) {
         return state;
       }
       return {
-        shuffleQueue: new ShuffleQueue(),
+        shuffleQueue:
+          state.shuffleQueue.totalCount === 0 ? state.shuffleQueue : new ShuffleQueue(),
         currentShuffleItem: null,
         currentVideoFile: null,
         currentVideoSrc: null,
@@ -146,7 +151,7 @@ export const useClipsFeedStore = create<ClipsFeedState>((set) => ({
         selectedCategory: null,
         selectedActor: null,
         allItems: [],
-        feedMode: null,
+        feedMode: nextFeedMode,
       };
     }),
 }));
