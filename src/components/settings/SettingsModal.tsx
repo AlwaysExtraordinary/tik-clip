@@ -56,7 +56,7 @@ export const SettingsModal: React.FC = () => {
   const settingTabs: SettingTabItem[] = [
     { id: 'general', label: t('settings.tabGeneral'), icon: 'lucide:settings' },
     { id: 'clips', label: t('settings.tabClips'), icon: 'lucide:zap' },
-    { id: 'playback', label: t('settings.tabPlayback'), icon: 'lucide:square-play' },
+    { id: 'playback', label: t('settings.tabPlayback'), icon: 'lucide:circle-play' },
     { id: 'coverflow', label: t('settings.tabCoverflow'), icon: 'lucide:gallery-horizontal-end' },
     { id: 'about', label: t('settings.tabAbout'), icon: 'lucide:info' },
   ];

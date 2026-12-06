@@ -1,6 +1,6 @@
 /**
  * @file CoverflowSettings.tsx
- * @description 封面流设置模块：3D 封面流预览、循环滚动与自定义封面比例偏好
+ * @description 封面流设置模块：3D 封面流预览、循环滚动、视频库单页封面与自定义封面比例偏好
  */
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -32,6 +32,8 @@ export const CoverflowSettings: React.FC = () => {
     setShowCoverflowPreview,
     coverflowLoopScroll,
     setCoverflowLoopScroll,
+    showSinglePageCover,
+    setShowSinglePageCover,
     coverAspectRatio,
     setCoverAspectRatio,
     resetCoverAspectRatio,
@@ -178,6 +180,32 @@ export const CoverflowSettings: React.FC = () => {
             isSelected={coverflowLoopScroll}
             onChange={setCoverflowLoopScroll}
             aria-label={t('settings.coverflowLoopScroll')}
+            size="md"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+      </Surface>
+
+      {/* 视频库显示单页封面 */}
+      <Surface variant="secondary" className="rounded-2xl border border-border/70">
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <label className="text-sm font-medium text-foreground">
+              {t('settings.singlePageCover')}
+            </label>
+            <span className="text-xs text-foreground-muted">
+              {t('settings.singlePageCoverDesc')}
+            </span>
+          </div>
+          <Switch
+            isSelected={showSinglePageCover}
+            onChange={setShowSinglePageCover}
+            aria-label={t('settings.singlePageCover')}
             size="md"
           >
             <Switch.Content>

@@ -17,6 +17,7 @@ import x from '@iconify-icons/lucide/x';
 import play from '@iconify-icons/lucide/play';
 import pause from '@iconify-icons/lucide/pause';
 import playCircle from '@iconify-icons/lucide/play-circle';
+import circlePlay from '@iconify-icons/lucide/circle-play';
 import skipBack from '@iconify-icons/lucide/skip-back';
 import skipForward from '@iconify-icons/lucide/skip-forward';
 import fastForward from '@iconify-icons/lucide/fast-forward';
@@ -128,6 +129,7 @@ export function setupIcons(): void {
     'lucide:play': play,
     'lucide:pause': pause,
     'lucide:play-circle': playCircle,
+    'lucide:circle-play': circlePlay,
     'lucide:skip-back': skipBack,
     'lucide:skip-forward': skipForward,
     'lucide:fast-forward': fastForward,
