@@ -7,13 +7,11 @@ import React from 'react';
 import { Icon } from '@iconify/react';
 import { Chip } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
+import themeSwatchSvg from '@/assets/svg/icons/theme-swatch.svg?raw';
+import { InlineSvg } from '@/components/general/InlineSvg';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useIsDarkTheme } from '@/hooks/useTheme';
-import {
-  DARK_THEME_PALETTES,
-  LIGHT_THEME_PALETTES,
-  ThemePaletteDefinition,
-} from '@/utils/themes';
+import { DARK_THEME_PALETTES, LIGHT_THEME_PALETTES, ThemePaletteDefinition } from '@/utils/themes';
 import { cn } from '@/utils/cn';
 
 interface PaletteSectionProps<T extends string> {
@@ -43,7 +41,11 @@ function PaletteSection<T extends string>({
     <div className="px-4 py-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Icon icon={icon} className="size-3.5 text-foreground-muted shrink-0" aria-hidden="true" />
+          <Icon
+            icon={icon}
+            className="size-3.5 text-foreground-muted shrink-0"
+            aria-hidden="true"
+          />
           <span className="text-xs font-medium text-foreground-muted truncate">{title}</span>
         </div>
         {isActiveMode && (
@@ -53,11 +55,7 @@ function PaletteSection<T extends string>({
         )}
       </div>
 
-      <div
-        role="radiogroup"
-        aria-label={title}
-        className="grid grid-cols-2 sm:grid-cols-3 gap-2"
-      >
+      <div role="radiogroup" aria-label={title} className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {palettes.map((palette) => {
           const isSelected = palette.id === selectedId;
           const label = t(palette.labelKey);
@@ -80,26 +78,17 @@ function PaletteSection<T extends string>({
               )}
             >
               {/* 矢量圆形双拼色板预览：两个半圆分别呈现主题底色与强调色，避免 CSS border 渐变平铺漏边 */}
-              <svg
-                viewBox="0 0 24 24"
+              <InlineSvg
+                svg={themeSwatchSvg}
                 aria-hidden="true"
+                style={
+                  {
+                    '--swatch-bg': palette.colors.background,
+                    '--swatch-accent': palette.colors.accent,
+                  } as React.CSSProperties
+                }
                 className="size-6 shrink-0 rounded-full shadow-subtle [forced-color-adjust:none]"
-              >
-                <circle cx="12" cy="12" r="11" fill={palette.colors.background} />
-                <path
-                  d="M 19.778 4.222 A 11 11 0 0 1 4.222 19.778 Z"
-                  fill={palette.colors.accent}
-                />
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="11"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeOpacity="0.16"
-                  strokeWidth="1"
-                />
-              </svg>
+              />
 
               <span className="min-w-0 flex-1 truncate text-xs font-medium">{label}</span>
 

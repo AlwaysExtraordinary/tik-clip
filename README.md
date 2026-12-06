@@ -1,8 +1,8 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./src/assets/svg/tik-clip-white.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./src/assets/svg/tik-clip.svg" />
-    <img src="./src/assets/svg/tik-clip.svg" alt="TikClip Logo" width="84" />
+    <source media="(prefers-color-scheme: dark)" srcset="./src/assets/svg/brand/tik-clip-white.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./src/assets/svg/brand/tik-clip.svg" />
+    <img src="./src/assets/svg/brand/tik-clip.svg" alt="TikClip Logo" width="84" />
   </picture>
 
   <h1 style="margin-top:0.5rem;">TikClip</h1>

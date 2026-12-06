@@ -246,6 +246,7 @@ export const TitleBar: React.FC = () => {
             />
           </button>
 
+          {/* windows窗口控制按钮 */}
           {!isMac && (
             <>
               <div className="w-px h-3.5 bg-border/60 shrink-0" aria-hidden="true" />
@@ -255,9 +256,9 @@ export const TitleBar: React.FC = () => {
                 onClick={handleMinimize}
                 aria-label="Minimize"
                 title="Minimize"
-                className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
+                className="h-full w-11.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
               >
-                <Icon icon="lucide:minus" className="size-3.5" aria-hidden="true" />
+                <Icon icon="custom:window-minimize" className="size-2.5" aria-hidden="true" />
               </button>
 
               <button
@@ -265,11 +266,11 @@ export const TitleBar: React.FC = () => {
                 onClick={handleToggleMaximize}
                 aria-label={isMaximized ? 'Restore' : 'Maximize'}
                 title={isMaximized ? 'Restore' : 'Maximize'}
-                className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
+                className="h-full w-11.5 inline-flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-hover active:bg-surface-active transition-colors cursor-pointer"
               >
                 <Icon
-                  icon={isMaximized ? 'lucide:copy' : 'lucide:square'}
-                  className="size-3.5"
+                  icon={isMaximized ? 'custom:window-restore' : 'custom:window-maximize'}
+                  className="size-2.5"
                   aria-hidden="true"
                 />
               </button>
@@ -279,9 +280,9 @@ export const TitleBar: React.FC = () => {
                 onClick={handleClose}
                 aria-label="Close"
                 title="Close"
-                className="h-full px-3.5 inline-flex items-center justify-center text-foreground-muted hover:text-white hover:bg-danger active:bg-danger-hover transition-colors cursor-pointer"
+                className="h-full w-11.5 inline-flex items-center justify-center text-foreground-muted hover:text-white hover:bg-danger active:bg-danger-hover transition-colors cursor-pointer"
               >
-                <Icon icon="lucide:x" className="size-3.5" aria-hidden="true" />
+                <Icon icon="custom:window-close" className="size-2.5" aria-hidden="true" />
               </button>
             </>
           )}
