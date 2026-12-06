@@ -31,6 +31,7 @@ export const UpdateModal: React.FC = () => {
     errorMessage,
     isUpdateModalOpen,
     closeUpdateModal,
+    dismissUpdateReminder,
     downloadAndInstallUpdate,
     relaunchApp,
   } = useUpdaterStore();
@@ -181,7 +182,7 @@ export const UpdateModal: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <Button size="sm" variant="secondary" onPress={closeUpdateModal}>
+                  <Button size="sm" variant="secondary" onPress={dismissUpdateReminder}>
                     {t('updater.later')}
                   </Button>
                   <Button size="sm" variant="primary" onPress={downloadAndInstallUpdate}>
