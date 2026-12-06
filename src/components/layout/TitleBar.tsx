@@ -20,6 +20,7 @@ export const TitleBar: React.FC = () => {
   const availableVersion = useUpdaterStore((state) => state.availableVersion);
   const downloadedBytes = useUpdaterStore((state) => state.downloadedBytes);
   const totalBytes = useUpdaterStore((state) => state.totalBytes);
+  const isUpdateButtonDismissed = useUpdaterStore((state) => state.isUpdateButtonDismissed);
   const openUpdateModal = useUpdaterStore((state) => state.openUpdateModal);
   const isDesktopFullscreen = useDesktopFullscreen();
   const [isMac, setIsMac] = useState(false);
@@ -135,10 +136,11 @@ export const TitleBar: React.FC = () => {
 
   const sidebarToggleLabel = isOpen ? t('nav.collapseSidebar') : t('nav.expandSidebar');
   const showUpdateButton =
-    updateStatus === 'available' ||
-    updateStatus === 'downloading' ||
-    updateStatus === 'installing' ||
-    updateStatus === 'ready';
+    !isUpdateButtonDismissed &&
+    (updateStatus === 'available' ||
+      updateStatus === 'downloading' ||
+      updateStatus === 'installing' ||
+      updateStatus === 'ready');
   const downloadPercent = getDownloadPercent(downloadedBytes, totalBytes);
 
   // 点击右上角更新按钮打开更新详情弹窗

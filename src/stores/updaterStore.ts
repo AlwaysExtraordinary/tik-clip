@@ -182,10 +182,12 @@ interface UpdaterState {
   totalBytes: number | null;
   errorMessage: string | null;
   isUpdateModalOpen: boolean;
+  isUpdateButtonDismissed: boolean;
 
   initVersion: () => Promise<void>;
   openUpdateModal: () => void;
   closeUpdateModal: () => void;
+  dismissUpdateReminder: () => void;
   fetchReleaseNotes: (targetVersion?: string) => Promise<void>;
   checkForUpdates: (options?: { silent?: boolean }) => Promise<void>;
   downloadAndInstallUpdate: () => Promise<void>;
@@ -204,6 +206,7 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
   totalBytes: null,
   errorMessage: null,
   isUpdateModalOpen: false,
+  isUpdateButtonDismissed: false,
 
   // 初始化当前应用版本号（Tauri 环境下读取原生打包版本）
   initVersion: async () => {
@@ -229,6 +232,9 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
 
   // 关闭更新详情弹窗
   closeUpdateModal: () => set({ isUpdateModalOpen: false }),
+
+  // 稍后提醒：关闭更新弹窗并在本次启动期间隐藏标题栏更新按钮
+  dismissUpdateReminder: () => set({ isUpdateModalOpen: false, isUpdateButtonDismissed: true }),
 
   /**
    * 从 GitHub Releases 拉取指定版本的最新更新说明并更新状态
