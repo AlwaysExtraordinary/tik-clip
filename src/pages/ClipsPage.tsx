@@ -318,6 +318,7 @@ export const ClipsPage: React.FC = () => {
         setTotalVideoCount(allVideos.length);
 
         const latestState = useClipsFeedStore.getState();
+        const activeQueue = latestState.shuffleQueue;
         const isModeChange = latestState.feedMode !== currentFeedMode;
         const isPendingReshuffle = latestState.reshuffleRequestId > latestState.handledReshuffleId;
         const isPendingClip =
@@ -325,9 +326,7 @@ export const ClipsPage: React.FC = () => {
           latestState.pendingClipRequestId > latestState.handledClipRequestId;
 
         if (allVideos.length === 0 || (!clipsRandomVideoMode && allClips.length === 0)) {
-          setAllItems([]);
-          resetFeed();
-          setFeedMode(currentFeedMode);
+          resetFeed(currentFeedMode);
           if (isPendingReshuffle) {
             markReshuffleHandled(latestState.reshuffleRequestId);
           }
@@ -391,9 +390,7 @@ export const ClipsPage: React.FC = () => {
         }
 
         if (items.length === 0) {
-          setAllItems([]);
-          resetFeed();
-          setFeedMode(currentFeedMode);
+          resetFeed(currentFeedMode);
           if (isPendingReshuffle) {
             markReshuffleHandled(latestState.reshuffleRequestId);
           }
@@ -414,7 +411,7 @@ export const ClipsPage: React.FC = () => {
           isModeChange ||
           isPendingReshuffle ||
           !currentItem ||
-          shuffleQueue.totalCount === 0
+          activeQueue.totalCount === 0
         ) {
           const effectiveTag = clipsRandomVideoMode ? null : latestState.selectedTag;
           const initialTargetItems = filterItems(
@@ -425,17 +422,17 @@ export const ClipsPage: React.FC = () => {
           );
           if (initialTargetItems.length > 0) {
             if (isPendingClip && latestState.pendingClipId) {
-              shuffleQueue.resetWithCurrent(initialTargetItems, latestState.pendingClipId);
+              activeQueue.resetWithCurrent(initialTargetItems, latestState.pendingClipId);
             } else {
-              shuffleQueue.setItems(initialTargetItems);
+              activeQueue.setItems(initialTargetItems);
             }
-            const first = shuffleQueue.current();
+            const first = activeQueue.current();
             setCurrentShuffleItem(first);
             if (first) {
               setLastPlaybackTime(first.clip.startTime);
             }
           } else {
-            shuffleQueue.setItems([]);
+            activeQueue.setItems([]);
             setCurrentShuffleItem(null);
             setLastPlaybackTime(null);
           }
@@ -463,7 +460,6 @@ export const ClipsPage: React.FC = () => {
     if (!isScanning && activeDirectory && hasDirectoryPermission) {
       loadData();
     } else if (!isHandleRestoring && (!activeDirectory || !hasDirectoryPermission)) {
-      setAllItems([]);
       setTotalVideoCount(0);
       setIsLoading(false);
       resetFeed();
@@ -490,7 +486,6 @@ export const ClipsPage: React.FC = () => {
     setFileError,
     setLastPlaybackTime,
     setSelectedTag,
-    shuffleQueue,
   ]);
 
   // 当前播放模式与筛选条件唯一组合键

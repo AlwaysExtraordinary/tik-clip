@@ -52,10 +52,10 @@ export function useDirectory() {
       const ref = await promptDirectoryPicker(currentRef);
       if (!ref) return false;
 
-      // 切换文件夹时完全重置 clips 全局状态
-      useClipsFeedStore.getState().resetFeed();
-
       await setStoredDirectoryRef(ref);
+
+      // 切换文件夹时与目录更新、进入扫描态同步重置 clips 全局状态，避免旧目录数据误重加载
+      useClipsFeedStore.getState().resetFeed();
       setDirectoryRef(ref);
       setHasDirectoryPermission(true);
       await performScan(ref);
@@ -97,8 +97,9 @@ export function useDirectory() {
         const name = parts[parts.length - 1] || path;
         const ref: DirectoryRef = { name, path };
 
-        useClipsFeedStore.getState().resetFeed();
         await setStoredDirectoryRef(ref);
+
+        useClipsFeedStore.getState().resetFeed();
         setDirectoryRef(ref);
         setHasDirectoryPermission(true);
         await performScan(ref);
