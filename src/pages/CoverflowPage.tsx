@@ -16,7 +16,13 @@ import { CoverflowNavbar } from '@/components/coverflow/CoverflowNavbar';
 import { MovieInfoPanel } from '@/components/coverflow/MovieInfoPanel';
 import { ControlButtons } from '@/components/coverflow/ControlButtons';
 import { CoverflowScene } from '@/components/coverflow/three/coverflowScene';
-import { CoverflowMovie, VIEW_STATES, ViewMode, ViewState } from '@/components/coverflow/types';
+import {
+  CoverflowActorOption,
+  CoverflowMovie,
+  VIEW_STATES,
+  ViewMode,
+  ViewState,
+} from '@/components/coverflow/types';
 import { parseTagList } from '@/utils/common';
 import { getVideoMediaSource } from '@/services/fileSystem/index';
 
@@ -118,20 +124,30 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
     setSelectedActorState(!act || act === 'all' ? null : act);
   }, []);
 
-  // 计算所有具备封面的影片中的可用演员列表
-  const availableActors = useMemo(() => {
-    const set = new Set<string>();
+  // 计算所有具备封面的影片中的可用演员列表（按封面数降序、名称升序）
+  const availableActors = useMemo<CoverflowActorOption[]>(() => {
+    const countMap = new Map<string, number>();
     for (const m of movies) {
-      for (const actor of parseTagList(m.actor)) {
-        set.add(actor);
+      const uniqueActors = new Set(parseTagList(m.actor));
+      for (const actor of uniqueActors) {
+        countMap.set(actor, (countMap.get(actor) ?? 0) + 1);
       }
     }
-    return Array.from(set).sort();
+    return Array.from(countMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      });
   }, [movies]);
 
   // 当可用演员列表变动导致已选演员不再存在时，自动重置回退至默认项（全部）
   useEffect(() => {
-    if (selectedActor && selectedActor !== 'all' && !availableActors.includes(selectedActor)) {
+    if (
+      selectedActor &&
+      selectedActor !== 'all' &&
+      !availableActors.some((item) => item.name === selectedActor)
+    ) {
       setSelectedActor(null);
     }
   }, [availableActors, selectedActor, setSelectedActor]);
@@ -633,6 +649,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         selectedActor={selectedActor}
         onSelectActor={handleActorChange}
         actors={availableActors}
+        totalCount={movies.length}
         isHidden={viewState === VIEW_STATES.DETAIL || isTransitioningToVideo}
       />
 

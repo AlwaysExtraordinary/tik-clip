@@ -259,7 +259,9 @@
     "noCoversTitle": "No Cover Videos Detected",
     "noCoversDesc": "3D Coverflow only renders videos with folder cover images (e.g. cover.jpg). Please add cover images inside video folders and rescan.",
     "noMatchingCovers": "No covers found for this actor",
-    "tryOtherActor": "Try selecting another actor or choose All"
+    "tryOtherActor": "Try selecting another actor or choose All",
+    "searchActor": "Search actors...",
+    "noMatchingActor": "No matching actors"
   },
   "common": {
     "back": "Back",

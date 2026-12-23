@@ -815,7 +815,7 @@ export const ClipsPage: React.FC = () => {
     <div className="flex-1 flex flex-col overflow-hidden p-4 md:p-6 lg:p-8">
       {/* 顶部栏：片段标题与标签列表 / 右上角 Tag 筛选器 */}
       <div className="flex items-center justify-between pb-3 select-none gap-3">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1 pl-2">
           <span
             className="text-md font-semibold text-foreground truncate min-w-0"
             title={currentShuffleItem?.video.name || t('clipsFeed.title')}

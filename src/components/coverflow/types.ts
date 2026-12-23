@@ -13,6 +13,12 @@ export type ViewState = (typeof VIEW_STATES)[keyof typeof VIEW_STATES];
 /** 列表视图模式：front (正面 0°)、angled (斜角 56°) 或 vertical (侧面 90°) */
 export type ViewMode = 'front' | 'angled' | 'vertical';
 
+/** Coverflow 演员筛选选项（附带对应封面数量） */
+export interface CoverflowActorOption {
+  name: string;
+  count: number;
+}
+
 /** Coverflow 电影展示数据对象 */
 export interface CoverflowMovie {
   id: string;
