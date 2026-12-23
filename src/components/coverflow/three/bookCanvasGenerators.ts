@@ -1,7 +1,7 @@
 /**
  * @file bookCanvasGenerators.ts
  * @description 3D Coverflow 书本内页与实体光盘 2D Canvas 贴图生成器
- * 负责基于封面主题色自适应的精装特种纸底纹、书脊装订阴影、四角典藏框线、
+ * 负责基于封面主题色自适应的精装内页底色、书脊装订阴影、四角典藏框线、
  * 左侧精致压印碟片凹槽/简介与精选片段章节目录、右侧立体碟托凹槽与隐藏底托丝印、
  * 以及具备真实聚碳酸酯透明外沿与各向异性激光彩虹反光的独立 3D 光盘贴图绘制。
  */
@@ -18,10 +18,6 @@ import {
   extractCoverColorProfile,
 } from './coverThemePalette';
 import { ThemeMode } from './types';
-
-// 缓存的程序化特种纸颗粒平铺画布（暗色/亮色各一份，避免重复像素生成）
-let cachedPaperGrainDark: HTMLCanvasElement | null = null;
-let cachedPaperGrainLight: HTMLCanvasElement | null = null;
 
 /** 左内页可点击精选片段行的 2D Canvas 逻辑坐标热区（自适应内页设计空间） */
 export interface LeftInsideClipHitRegion {
@@ -210,50 +206,6 @@ function resolveBookPalette(
   if (paletteOverride) return paletteOverride;
   const profile = frontImage ? extractCoverColorProfile(frontImage) : null;
   return createBookThemePalette(profile, themeMode === 'dark');
-}
-
-// 获取程序化生成的特种艺术纸细腻颗粒平铺纹理（模块级缓存）
-function getPaperGrainTile(isDark: boolean): HTMLCanvasElement | null {
-  if (isDark && cachedPaperGrainDark) return cachedPaperGrainDark;
-  if (!isDark && cachedPaperGrainLight) return cachedPaperGrainLight;
-  if (typeof document === 'undefined') return null;
-
-  const size = 128;
-  const tile = document.createElement('canvas');
-  tile.width = size;
-  tile.height = size;
-  const tctx = tile.getContext('2d');
-  if (!tctx) return null;
-
-  const imgData = tctx.createImageData(size, size);
-  const data = imgData.data;
-
-  // 确定性伪随机序列生成均匀柔和的纸纤维颗粒
-  let seed = isDark ? 1337 : 7331;
-  const nextRand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0xffffffff;
-  };
-
-  for (let i = 0; i < data.length; i += 4) {
-    const v = nextRand();
-    const tone = v > 0.5 ? 255 : 0;
-    const alpha = Math.round(
-      (isDark ? (v > 0.5 ? 11 : 14) : v > 0.5 ? 12 : 9) * (0.45 + nextRand() * 0.55)
-    );
-    data[i] = tone;
-    data[i + 1] = tone;
-    data[i + 2] = tone;
-    data[i + 3] = alpha;
-  }
-  tctx.putImageData(imgData, 0, 0);
-
-  if (isDark) {
-    cachedPaperGrainDark = tile;
-  } else {
-    cachedPaperGrainLight = tile;
-  }
-  return tile;
 }
 
 /**
@@ -446,7 +398,7 @@ function drawPageFooter(
 }
 
 /**
- * 绘制精装书本内页基底：封面主题底色、氛围柔光、特种纸纹理、书脊装订折痕阴影与四角典藏双层边框
+ * 绘制精装书本内页基底：封面主题纯净底色、书脊装订折痕阴影与四角典藏双层边框
  * @param ctx 2D Canvas 上下文
  * @param width 画布宽度
  * @param height 画布高度
@@ -464,23 +416,11 @@ export function drawBookPageBase(
 ): void {
   const { borderOuterPadding, borderInnerPadding, borderLineWidth } = BOOK_ANIM_CONFIG.canvas;
 
-  // 1. 封面主题色均匀衬纸底色
+  // 1. 封面主题色纯净内页底色
   ctx.fillStyle = palette.pageBg;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. 细腻特种纸颗粒纹理平铺（消除平板色块感，保持整体色泽均匀）
-  const grainTile = getPaperGrainTile(isDark);
-  if (grainTile) {
-    const pattern = ctx.createPattern(grainTile, 'repeat');
-    if (pattern) {
-      ctx.save();
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-    }
-  }
-
-  // 3. 双层典藏几何边框与四角精装角标装饰
+  // 2. 双层典藏几何边框与四角精装角标装饰
   ctx.save();
   ctx.strokeStyle = palette.border;
   ctx.lineWidth = borderLineWidth;
@@ -531,7 +471,7 @@ export function drawBookPageBase(
   });
   ctx.restore();
 
-  // 5. 书脊中缝装订阴影与微压痕折线（左页贴右侧边，右页贴左侧边，180° 展平时自然衔接成书沟）
+  // 3. 书脊中缝装订阴影与微压痕折线（左页贴右侧边，右页贴左侧边，180° 展平时自然衔接成书沟）
   ctx.save();
   const gutterWidth = 44;
   const spineGrad =
@@ -1100,18 +1040,18 @@ export function createLeftInsideCanvas(
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(scale, scale);
 
-  const isDark = themeMode === 'dark';
   const palette = resolveBookPalette(themeMode, frontImage, paletteOverride);
+  const isDarkSurface = palette.isDarkSurface;
   const cx = width / 2;
 
-  // 1. 精装内页基底（均匀主题底色、特种纸纹、四角边框、右侧书脊阴影）
-  drawBookPageBase(ctx, width, height, isDark, palette, 'left');
+  // 1. 精装内页基底（均匀主题底色、四角边框、右侧书脊阴影）
+  drawBookPageBase(ctx, width, height, isDarkSurface, palette, 'left');
 
   // 2. 顶部极简眉标（与右页严格保持一致）
   drawPageMicroHeader(ctx, width, pageLayout.headerY, 'DIGITAL MASTER', palette);
 
   // 3. 上半区与右侧光盘严格对称的精致压印碟片凹槽
-  drawLeftDiscRecess(ctx, pageLayout, isDark, palette, movie);
+  drawLeftDiscRecess(ctx, pageLayout, isDarkSurface, palette, movie);
 
   // 4. 下半区内容自适应排版：简介 / 精选片段章节 / 典藏版权扉页（起点与右页标题水平对齐）
   const description = (movie?.description ?? movie?.video?.description ?? '').trim();
@@ -1252,16 +1192,16 @@ export function createRightInsideCanvas(
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(scale, scale);
 
-  const isDark = themeMode === 'dark';
   const palette = resolveBookPalette(themeMode, frontImage, paletteOverride);
+  const isDarkSurface = palette.isDarkSurface;
   const cx = width / 2;
   const cy = pageLayout.discCenterY;
   const R_outer = pageLayout.discOuterRadius;
   const R_recess = R_outer + pageLayout.discRecessOffset;
   const R_hole = pageLayout.discHoleRadius;
 
-  // 1. 精装内页基底（主题色、氛围柔光、特种纸纹、四角边框、左侧书脊阴影）
-  drawBookPageBase(ctx, width, height, isDark, palette, 'right');
+  // 1. 精装内页基底（均匀主题底色、四角边框、左侧书脊阴影）
+  drawBookPageBase(ctx, width, height, isDarkSurface, palette, 'right');
 
   // 2. 顶部极简眉标（与左页严格水平对齐）
   drawPageMicroHeader(ctx, width, pageLayout.headerY, 'DIGITAL MASTER', palette);

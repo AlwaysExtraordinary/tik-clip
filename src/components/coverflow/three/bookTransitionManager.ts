@@ -340,12 +340,14 @@ export class BookTransitionManager {
     ].join('|');
   }
 
-  // 解析当前封面图像在目标主题模式下的动态内页配色板
+  // 解析当前封面图像在目标主题模式下的动态内页配色板（优先从正面封面采样）
   private resolvePalette(
     frontImage: HTMLCanvasElement | HTMLImageElement | undefined,
     themeMode: ThemeMode
   ): BookThemePalette {
-    const profile = frontImage ? extractCoverColorProfile(frontImage) : null;
+    const profile = frontImage
+      ? extractCoverColorProfile(frontImage, 'front-right', this.cardMetrics.aspectRatio)
+      : null;
     return createBookThemePalette(profile, themeMode === 'dark');
   }
 
@@ -422,7 +424,7 @@ export class BookTransitionManager {
 
     if (this.clipHoverMat) {
       this.clipHoverMat.color.set(palette.accent);
-      this.clipHoverMat.opacity = themeMode === 'dark' ? 0.14 : 0.11;
+      this.clipHoverMat.opacity = palette.isDarkSurface ? 0.14 : 0.11;
     }
 
     if (this.bookLeftInsideMat) {
@@ -979,7 +981,7 @@ export class BookTransitionManager {
       color: palette.accent,
       map: this.sharedClipHoverTex,
       transparent: true,
-      opacity: themeMode === 'dark' ? 0.14 : 0.11,
+      opacity: palette.isDarkSurface ? 0.14 : 0.11,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
