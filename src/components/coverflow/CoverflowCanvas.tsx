@@ -11,8 +11,10 @@ interface CoverflowCanvasProps {
   onPlayVideo?: (videoId: string) => void;
   onPlayClip?: (videoId: string, clip: Clip) => void;
   onCoverOpenChange?: (isOpen: boolean) => void;
+  onScrollProgress?: (scrollOffset: number) => void;
   showPreview?: boolean;
   loopScroll?: boolean;
+  transparentBackground?: boolean;
   viewMode?: ViewMode;
   coverAspectRatio?: CoverAspectRatio;
   className?: string;
@@ -30,8 +32,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     onPlayVideo,
     onPlayClip,
     onCoverOpenChange,
+    onScrollProgress,
     showPreview,
     loopScroll,
+    transparentBackground,
     viewMode,
     coverAspectRatio,
     className = '',
@@ -46,8 +50,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
   const onPlayVideoRef = useRef(onPlayVideo);
   const onPlayClipRef = useRef(onPlayClip);
   const onCoverOpenChangeRef = useRef(onCoverOpenChange);
+  const onScrollProgressRef = useRef(onScrollProgress);
   const showPreviewRef = useRef(showPreview);
   const loopScrollRef = useRef(loopScroll);
+  const transparentBackgroundRef = useRef(transparentBackground);
   const viewModeRef = useRef(viewMode);
   const coverAspectRatioRef = useRef(coverAspectRatio);
 
@@ -58,8 +64,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     onPlayVideoRef.current = onPlayVideo;
     onPlayClipRef.current = onPlayClip;
     onCoverOpenChangeRef.current = onCoverOpenChange;
+    onScrollProgressRef.current = onScrollProgress;
     showPreviewRef.current = showPreview;
     loopScrollRef.current = loopScroll;
+    transparentBackgroundRef.current = transparentBackground;
     viewModeRef.current = viewMode;
     coverAspectRatioRef.current = coverAspectRatio;
   });
@@ -75,6 +83,12 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
       sceneRef.current.setLoopScroll(loopScroll);
     }
   }, [loopScroll]);
+
+  useEffect(() => {
+    if (sceneRef.current && transparentBackground !== undefined) {
+      sceneRef.current.setTransparentBackground(transparentBackground);
+    }
+  }, [transparentBackground]);
 
   useEffect(() => {
     if (sceneRef.current && viewMode) {
@@ -108,6 +122,9 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
       },
       (videoId, clip) => {
         onPlayClipRef.current?.(videoId, clip);
+      },
+      (scrollOffset) => {
+        onScrollProgressRef.current?.(scrollOffset);
       }
     );
 
@@ -117,6 +134,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
 
     if (loopScrollRef.current !== undefined) {
       scene.setLoopScroll(loopScrollRef.current);
+    }
+
+    if (transparentBackgroundRef.current !== undefined) {
+      scene.setTransparentBackground(transparentBackgroundRef.current);
     }
 
     if (viewModeRef.current) {

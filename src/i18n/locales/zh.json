@@ -68,6 +68,12 @@
     "coverflowPreviewDesc": "封面流点击放大预览封面",
     "coverflowLoopScroll": "循环滚动封面",
     "coverflowLoopScrollDesc": "开启后封面流中的封面缓慢循环滚动，鼠标悬浮时停止",
+    "coverflowBackground": "封面流背景",
+    "coverflowBackgroundDesc": "选择封面流的背景光影与空间氛围",
+    "coverflowBgSolid": "默认",
+    "coverflowBgAurora": "流动极光",
+    "coverflowBgAmbient": "封面流光",
+    "coverflowBgDotGrid": "点阵",
     "coverAspectRatio": "自定义封面比例",
     "coverAspectRatioDesc": "自定义封面流与视频页封面列表的显示比例",
     "coverRatioHeight": "高度",
@@ -273,6 +279,8 @@
     "save": "保存",
     "loading": "加载中...",
     "more": "更多",
+    "expand": "展开",
+    "collapse": "收起",
     "clearFilters": "清除筛选"
   },
   "updater": {

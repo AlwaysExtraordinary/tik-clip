@@ -50,6 +50,7 @@ export class CoverflowScene {
   private onPlayVideo?: (videoId: string) => void;
   private onPlayClip?: (videoId: string, clip: Clip) => void;
   private onCoverOpenChange?: (isOpen: boolean) => void;
+  private onScrollProgress?: (scrollOffset: number) => void;
   private currentLoadSession = 0;
 
   // Three.js 核心对象
@@ -67,7 +68,11 @@ export class CoverflowScene {
   // 主题与场景背景色
   private bgColorDark = new THREE.Color(THEME_CONFIG.bgColorDark);
   private bgColorLight = new THREE.Color(THEME_CONFIG.bgColorLight);
+  private currentBgColor = new THREE.Color(THEME_CONFIG.bgColorDark);
+  private isTransparentBackground = false;
   private currentThemeMode: ThemeMode = 'dark';
+  private continuousScrollOffset = 0;
+  private lastEmittedScrollOffset = Number.NaN;
 
   // 状态与布局
   private state: ViewState = VIEW_STATES.LIST;
@@ -165,6 +170,7 @@ export class CoverflowScene {
    * @param onPlayVideo 播放视频回调
    * @param onCoverOpenChange 封面展开状态变更回调
    * @param onPlayClip 播放精选片段回调
+   * @param onScrollProgress 连续滚动位移变更回调（用于驱动背景视差，休眠期零触发）
    */
   constructor(
     canvasElement: HTMLCanvasElement,
@@ -172,7 +178,8 @@ export class CoverflowScene {
     onStateChange?: (state: ViewState) => void,
     onPlayVideo?: (videoId: string) => void,
     onCoverOpenChange?: (isOpen: boolean) => void,
-    onPlayClip?: (videoId: string, clip: Clip) => void
+    onPlayClip?: (videoId: string, clip: Clip) => void,
+    onScrollProgress?: (scrollOffset: number) => void
   ) {
     this.canvas = canvasElement;
     this.onMovieChange = onMovieChange;
@@ -180,6 +187,7 @@ export class CoverflowScene {
     this.onPlayVideo = onPlayVideo;
     this.onCoverOpenChange = onCoverOpenChange;
     this.onPlayClip = onPlayClip;
+    this.onScrollProgress = onScrollProgress;
 
     this.cardManager = new CardManager(this.cardMetrics);
     this.bookTransitionManager = new BookTransitionManager();
@@ -261,6 +269,7 @@ export class CoverflowScene {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
+      alpha: true,
       stencil: false,
       powerPreference: 'high-performance',
     });
@@ -268,9 +277,57 @@ export class CoverflowScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
+    this.applySceneBackground();
 
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
+  }
+
+  // 应用场景背景模式（纯色模式写入不透明背景色；创意背景模式清空为透明画布以透出底层背景）
+  private applySceneBackground(): void {
+    if (!this.scene || !this.renderer) return;
+    if (this.isTransparentBackground) {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+    } else {
+      this.scene.background = this.currentBgColor;
+      this.renderer.setClearColor(this.currentBgColor, 1);
+    }
+  }
+
+  /**
+   * 切换画布是否透明以透出下层创意背景
+   * @param transparent 是否启用透明 WebGL 背景
+   */
+  public setTransparentBackground(transparent: boolean): void {
+    if (this.isTransparentBackground === transparent) return;
+    this.isTransparentBackground = transparent;
+    this.applySceneBackground();
+    this.requestRender();
+  }
+
+  /**
+   * 获取指定影片已缓存的正面封面纹理画布（用于背景氛围取色，零额外网络/解码开销）
+   * @param movieId 影片唯一标识
+   */
+  public getCardFrontImage(movieId: string): HTMLCanvasElement | undefined {
+    const mesh = this.cardManager.getCachedMesh(movieId);
+    if (!mesh || !Array.isArray(mesh.material)) return undefined;
+    const frontMat = mesh.material[4] as THREE.MeshBasicMaterial | undefined;
+    const image = frontMat?.map?.image;
+    return image instanceof HTMLCanvasElement ? image : undefined;
+  }
+
+  // 仅当滚动偏移产生可见变化时通知外部背景视差层，静止休眠期间零开销
+  private emitScrollProgress(): void {
+    if (!this.onScrollProgress) return;
+    if (
+      Number.isNaN(this.lastEmittedScrollOffset) ||
+      Math.abs(this.continuousScrollOffset - this.lastEmittedScrollOffset) > 0.0005
+    ) {
+      this.lastEmittedScrollOffset = this.continuousScrollOffset;
+      this.onScrollProgress(this.continuousScrollOffset);
+    }
   }
 
   /**
@@ -287,9 +344,8 @@ export class CoverflowScene {
         ? this.bgColorDark.clone()
         : this.bgColorLight.clone();
 
-    if (this.scene) {
-      this.scene.background = targetBg;
-    }
+    this.currentBgColor = targetBg;
+    this.applySceneBackground();
     this.cardManager.setTheme(themeMode, customColors?.plasticEdge);
     this.bookTransitionManager.setTheme(themeMode, this.isNarrowLayout(), this.renderer);
     this.requestRender();
@@ -2153,10 +2209,14 @@ export class CoverflowScene {
         hasActiveMotion = true;
         if (isTrackpadDirect) {
           // 触控板横向直驱阶段直接同步逻辑滚动位置，消除第一级 Lerp 滞后
+          this.continuousScrollOffset += diff;
           this.scrollIndex = this.targetScrollIndex;
         } else {
-          this.scrollIndex += diff * getFrameLerpFactor(SCROLL_CONFIG.followSpeed, frameScale);
+          const step = diff * getFrameLerpFactor(SCROLL_CONFIG.followSpeed, frameScale);
+          this.continuousScrollOffset += step;
+          this.scrollIndex += step;
         }
+        this.emitScrollProgress();
 
         let nextSelectedIndex: number;
         if (isLoopActive) {
@@ -2185,7 +2245,9 @@ export class CoverflowScene {
           this.emitCurrentMovieChange();
         }
       } else if (diff !== 0 && !this.isDragging) {
+        this.continuousScrollOffset += diff;
         this.scrollIndex = this.targetScrollIndex;
+        this.emitScrollProgress();
         this.updateCardPositions();
       }
     }

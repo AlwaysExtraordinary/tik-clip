@@ -68,6 +68,12 @@
     "coverflowPreviewDesc": "Click cover in coverflow to zoom in and preview",
     "coverflowLoopScroll": "Loop Scroll Covers",
     "coverflowLoopScrollDesc": "Slowly scroll covers in a continuous loop; pauses when hovering a cover",
+    "coverflowBackground": "Coverflow Background",
+    "coverflowBackgroundDesc": "Choose ambient lighting and spatial backdrop for Coverflow",
+    "coverflowBgSolid": "Default",
+    "coverflowBgAurora": "Aurora Flow",
+    "coverflowBgAmbient": "Cover Ambient",
+    "coverflowBgDotGrid": "Dot Grid",
     "coverAspectRatio": "Custom Cover Aspect Ratio",
     "coverAspectRatioDesc": "Customize the display ratio for Coverflow and Videos cover grid",
     "coverRatioHeight": "Height",
@@ -273,6 +279,8 @@
     "save": "Save",
     "loading": "Loading...",
     "more": "More",
+    "expand": "Expand",
+    "collapse": "Collapse",
     "clearFilters": "Clear filters"
   },
   "updater": {

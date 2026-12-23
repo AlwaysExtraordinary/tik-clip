@@ -13,6 +13,7 @@ export type SupportedLanguage = 'zh' | 'en' | 'ja';
 export type SidebarTabId = '/clips' | '/videos' | '/coverflow';
 export type StartupPage = SidebarTabId;
 export type ClipTimerStyle = 'capsule' | 'ring';
+export type CoverflowBackgroundStyle = 'solid' | 'aurora' | 'ambient' | 'dot-grid';
 
 export interface CoverAspectRatio {
   height: number;
@@ -32,6 +33,7 @@ export interface AppSettings {
   hiddenSidebarTabs?: SidebarTabId[];
   clipTimerStyle?: ClipTimerStyle;
   coverAspectRatio?: CoverAspectRatio;
+  coverflowBackground?: CoverflowBackgroundStyle;
 }
 
 export interface StoredSettingsEntry {

@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Icon } from '@iconify/react';
-import { Button, Chip, ProgressBar, Surface } from '@heroui/react';
+import { Button, Chip, Disclosure, ProgressBar, Surface } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
 import { isTauri } from '@/services/fileSystem';
 import {
@@ -198,16 +198,32 @@ export const AboutSettings: React.FC = () => {
               </div>
             )}
 
-            {/* 新版本更新日志预览 */}
+            {/* 新版本更新日志预览（支持展开与收起） */}
             {status === 'available' && releaseNotes && (
-              <div className="px-4 py-3 space-y-1.5">
-                <span className="text-xs font-medium text-foreground">
-                  {t('updater.releaseNotes')}
-                </span>
-                <div className="scrollbar mt-0.5 max-h-40 overflow-y-auto overscroll-contain rounded-xl bg-background/50 border border-border/50 p-3">
-                  <ReleaseNotesContent content={releaseNotes} />
-                </div>
-              </div>
+              <Disclosure>
+                {({ isExpanded }) => (
+                  <>
+                    <Disclosure.Heading level={4} className="flex">
+                      <Disclosure.Trigger className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground hover:bg-surface-hover/50 transition-colors">
+                        <span>{t('updater.releaseNotes')}</span>
+                        <span className="inline-flex items-center gap-1 text-xs font-normal text-foreground-muted group-hover:text-foreground transition-colors shrink-0">
+                          <span aria-hidden="true">
+                            {isExpanded ? t('common.collapse') : t('common.expand')}
+                          </span>
+                          <Disclosure.Indicator className="ms-0 size-3.5" />
+                        </span>
+                      </Disclosure.Trigger>
+                    </Disclosure.Heading>
+                    <Disclosure.Content>
+                      <div className="px-4 pb-3">
+                        <div className="scrollbar max-h-40 overflow-y-auto overscroll-contain rounded-xl bg-background/50 border border-border/50 p-3">
+                          <ReleaseNotesContent content={releaseNotes} />
+                        </div>
+                      </div>
+                    </Disclosure.Content>
+                  </>
+                )}
+              </Disclosure>
             )}
 
             {/* 失败详情与手动下载兜底 */}

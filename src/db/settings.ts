@@ -7,11 +7,13 @@ import {
   StartupPage,
   SidebarTabId,
   CoverAspectRatio,
+  CoverflowBackgroundStyle,
 } from '@/types/settings';
 import { DirectoryRef, isTauri } from '@/services/fileSystem/index';
 import { normalizeSidebarTabOrder, normalizeHiddenSidebarTabs } from '@/utils/constants';
 import { normalizeLightThemeId, normalizeDarkThemeId } from '@/utils/themes';
 import { normalizeCoverAspectRatio } from '@/utils/coverAspectRatio';
+import { normalizeCoverflowBackground } from '@/utils/coverflowBackground';
 
 // 存储键常量定义
 const KEY_THEME = 'theme';
@@ -23,6 +25,7 @@ const KEY_STARTUP_PAGE = 'startupPage';
 const KEY_SIDEBAR_TAB_ORDER = 'sidebarTabOrder';
 const KEY_HIDDEN_SIDEBAR_TABS = 'hiddenSidebarTabs';
 const KEY_COVER_ASPECT_RATIO = 'coverAspectRatio';
+const KEY_COVERFLOW_BACKGROUND = 'coverflowBackground';
 const KEY_DIR_HANDLE = 'videoDirectoryHandle';
 const KEY_DIR_PATH = 'videoDirectoryPath';
 const KEY_DIR_NAME = 'videoDirectoryName';
@@ -192,6 +195,27 @@ export async function setStoredCoverAspectRatio(ratio: CoverAspectRatio): Promis
   await db.settings.put({
     key: KEY_COVER_ASPECT_RATIO,
     value: normalizeCoverAspectRatio(ratio),
+  });
+}
+
+/**
+ * 获取本地存储的封面流背景风格设置
+ * @returns 规范化后的背景风格 ID，未存储时返回 null
+ */
+export async function getStoredCoverflowBackground(): Promise<CoverflowBackgroundStyle | null> {
+  const entry = await db.settings.get(KEY_COVERFLOW_BACKGROUND);
+  if (entry?.value === undefined) return null;
+  return normalizeCoverflowBackground(entry.value);
+}
+
+/**
+ * 保存封面流背景风格设置到本地数据库
+ * @param style 封面流背景风格 ID
+ */
+export async function setStoredCoverflowBackground(style: CoverflowBackgroundStyle): Promise<void> {
+  await db.settings.put({
+    key: KEY_COVERFLOW_BACKGROUND,
+    value: normalizeCoverflowBackground(style),
   });
 }
 

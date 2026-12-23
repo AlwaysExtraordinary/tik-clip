@@ -2,6 +2,7 @@
 @import '@heroui/styles';
 @import '@/styles/animation.css';
 @import '@/styles/themes.css';
+@import '@/styles/coverflowBackground.css';
 
 @theme {
   --color-background: var(--background);

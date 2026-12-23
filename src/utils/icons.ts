@@ -87,6 +87,10 @@ import rotateCw from '@iconify-icons/lucide/rotate-cw';
 import galleryHorizontalEnd from '@iconify-icons/lucide/gallery-horizontal-end';
 import chartColumnStacked from '@iconify-icons/lucide/chart-column-stacked';
 import bookOpen from '@iconify-icons/lucide/book-open';
+import square from '@iconify-icons/lucide/square';
+import sparkles from '@iconify-icons/lucide/sparkles';
+import palette from '@iconify-icons/lucide/palette';
+import grip from '@iconify-icons/lucide/grip';
 
 // 自动扫描 src/assets/svg/icons/*.svg，统一注册为 `custom:<文件名>`
 const customSvgModules = import.meta.glob<string>('@/assets/svg/icons/*.svg', {
@@ -181,6 +185,10 @@ export function setupIcons(): void {
     'lucide:gallery-horizontal-end': galleryHorizontalEnd,
     'lucide:chart-column-stacked': chartColumnStacked,
     'lucide:book-open': bookOpen,
+    'lucide:square': square,
+    'lucide:sparkles': sparkles,
+    'lucide:palette': palette,
+    'lucide:grip': grip,
   };
 
   Object.entries(iconMap).forEach(([name, iconData]) => {
@@ -188,7 +196,10 @@ export function setupIcons(): void {
   });
 
   Object.entries(customSvgModules).forEach(([filePath, rawSvg]) => {
-    const fileName = filePath.split('/').pop()?.replace(/\.svg$/i, '');
+    const fileName = filePath
+      .split('/')
+      .pop()
+      ?.replace(/\.svg$/i, '');
     if (!fileName) return;
     addIcon(`custom:${fileName}`, parseRawSvgToIconify(rawSvg));
   });
