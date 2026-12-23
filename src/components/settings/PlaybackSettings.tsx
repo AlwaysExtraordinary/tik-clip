@@ -10,7 +10,12 @@ import { useSettingsStore } from '@/stores/settingsStore';
 
 export const PlaybackSettings: React.FC = () => {
   const { t } = useTranslation();
-  const { showThumbnailPreview, setShowThumbnailPreview } = useSettingsStore();
+  const {
+    showThumbnailPreview,
+    setShowThumbnailPreview,
+    autoFillVideoEdges,
+    setAutoFillVideoEdges,
+  } = useSettingsStore();
 
   return (
     <div className="space-y-4">
@@ -20,18 +25,32 @@ export const PlaybackSettings: React.FC = () => {
       >
         {/* 进度条缩略图预览 */}
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <label className="text-sm font-medium text-foreground">
-              {t('settings.thumbnailPreview')}
-            </label>
-            <span className="text-xs text-foreground-muted">
-              {t('settings.thumbnailPreviewDesc')}
-            </span>
-          </div>
+          <label className="text-sm font-medium text-foreground">
+            {t('settings.thumbnailPreview')}
+          </label>
           <Switch
             isSelected={showThumbnailPreview}
             onChange={setShowThumbnailPreview}
             aria-label={t('settings.thumbnailPreview')}
+            size="md"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+
+        {/* 自动填充视频边缘 */}
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <label className="text-sm font-medium text-foreground">
+            {t('settings.autoFillVideoEdges')}
+          </label>
+          <Switch
+            isSelected={autoFillVideoEdges}
+            onChange={setAutoFillVideoEdges}
+            aria-label={t('settings.autoFillVideoEdges')}
             size="md"
           >
             <Switch.Content>

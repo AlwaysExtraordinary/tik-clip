@@ -61,7 +61,7 @@
     "clipTimerStyleCapsule": "カプセル型",
     "clipTimerStyleRing": "リング型",
     "thumbnailPreview": "プログレスバーでサムネイル表示",
-    "thumbnailPreviewDesc": "プログレスバーのホバー時にサムネイルを表示",
+    "autoFillVideoEdges": "動画の余白を自動補完",
     "singlePageCover": "ライブラリで単一ページ表紙を表示",
     "singlePageCoverDesc": "オンにすると正面の単一ページ表紙のみを表示します（デフォルトは全体表示）",
     "coverflowPreview": "カバーフロープレビュー表示",

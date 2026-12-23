@@ -64,6 +64,7 @@ const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
 const STORAGE_KEY_CLIP_TIMER_STYLE = 'tik_clip_timer_style';
 const STORAGE_KEY_COVER_ASPECT_RATIO = 'tik_clip_cover_aspect_ratio';
 const STORAGE_KEY_COVERFLOW_BACKGROUND = 'tik_clip_coverflow_background';
+const STORAGE_KEY_AUTO_FILL_VIDEO_EDGES = 'tik_clip_auto_fill_video_edges';
 let hasThemeMutated = false;
 let hasLightThemeMutated = false;
 let hasDarkThemeMutated = false;
@@ -125,6 +126,16 @@ const getInitialLogoFollowTheme = (): boolean => {
 const getInitialThumbnailPreview = (): boolean => {
   try {
     const saved = localStorage.getItem('tik_clip_thumbnail_preview');
+    return saved !== null ? saved === 'true' : true;
+  } catch {
+    return true;
+  }
+};
+
+// 从 localStorage 读取初始自动填充视频边缘开关状态，默认开启
+const getInitialAutoFillVideoEdges = (): boolean => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_AUTO_FILL_VIDEO_EDGES);
     return saved !== null ? saved === 'true' : true;
   } catch {
     return true;
@@ -265,6 +276,7 @@ interface SettingsState {
   hiddenSidebarTabs: SidebarTabId[];
   isSettingsOpen: boolean; //设置侧边栏是否打开
   showThumbnailPreview: boolean; //是否显示进度条缩略图
+  autoFillVideoEdges: boolean; //适应模式下是否自动取色并模糊填充视频边缘
   showCoverflowPreview: boolean; //是否开启封面流展示预览
   coverflowLoopScroll: boolean; //是否开启封面流循环滚动
   coverflowBackground: CoverflowBackgroundStyle; //封面流创意背景风格
@@ -285,6 +297,8 @@ interface SettingsState {
   setIsSettingsOpen: (isOpen: boolean) => void;
   setShowThumbnailPreview: (show: boolean) => void;
   toggleShowThumbnailPreview: () => void;
+  setAutoFillVideoEdges: (enabled: boolean) => void;
+  toggleAutoFillVideoEdges: () => void;
   setShowCoverflowPreview: (show: boolean) => void;
   toggleShowCoverflowPreview: () => void;
   setCoverflowLoopScroll: (enabled: boolean) => void;
@@ -317,6 +331,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   hiddenSidebarTabs: initialHiddenSidebarTabs,
   isSettingsOpen: false,
   showThumbnailPreview: getInitialThumbnailPreview(),
+  autoFillVideoEdges: getInitialAutoFillVideoEdges(),
   showCoverflowPreview: getInitialCoverflowPreview(),
   coverflowLoopScroll: getInitialCoverflowLoopScroll(),
   coverflowBackground: getInitialCoverflowBackground(),
@@ -473,6 +488,29 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         // 忽略存储错误
       }
       return { showThumbnailPreview: next };
+    }),
+  /**
+   * 设置自动填充视频边缘开关并持久化至 localStorage
+   * @param enabled 是否开启自动填充视频边缘
+   */
+  setAutoFillVideoEdges: (enabled) => {
+    try {
+      localStorage.setItem(STORAGE_KEY_AUTO_FILL_VIDEO_EDGES, String(enabled));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ autoFillVideoEdges: enabled });
+  },
+  // 切换自动填充视频边缘开关
+  toggleAutoFillVideoEdges: () =>
+    set((state) => {
+      const next = !state.autoFillVideoEdges;
+      try {
+        localStorage.setItem(STORAGE_KEY_AUTO_FILL_VIDEO_EDGES, String(next));
+      } catch {
+        // 忽略存储错误
+      }
+      return { autoFillVideoEdges: next };
     }),
   setShowCoverflowPreview: (show) => {
     try {
