@@ -345,18 +345,14 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
     (source?.isFrontCoverCropped || (Boolean(activeVideo?.hasCover) && isSpreadCover))
   );
 
-  // 从已解码封面图提取主题色画像，单页封面仅采样右半正页
+  // 从已解码封面图提取主题色画像，宽幅封套始终优先采样右半正面封面
   const extractProfileFromImage = useCallback(
     (img: HTMLImageElement | null) => {
       if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return;
-      const profile = extractCoverColorProfile(
-        img,
-        isSinglePageDisplay ? 'front-right' : 'full',
-        coverAspectRatio
-      );
+      const profile = extractCoverColorProfile(img, 'front-right', coverAspectRatio);
       setColorProfile(profile);
     },
-    [coverAspectRatio, isSinglePageDisplay]
+    [coverAspectRatio]
   );
 
   // 封面地址或单页模式变化时同步提取封面主题色（命中已缓存图像时立即生效）

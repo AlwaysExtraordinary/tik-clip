@@ -113,6 +113,7 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
         '--cb-cta-text': palette.ctaText,
         '--cb-icon-bg': palette.iconBtnBg,
         '--cb-icon-bg-hover': palette.iconBtnBgHover,
+        colorScheme: palette.isDarkSurface ? 'dark' : 'light',
         backgroundImage: `radial-gradient(circle at 12% 8%, var(--cb-bg-glow) 0%, transparent 56%), linear-gradient(158deg, var(--cb-bg-base) 0%, var(--cb-bg-deep) 100%)`,
       }) as React.CSSProperties,
     [palette]
