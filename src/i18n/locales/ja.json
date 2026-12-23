@@ -259,7 +259,9 @@
     "noCoversTitle": "カバー画像付きの動画が見つかりません",
     "noCoversDesc": "3Dカバーフローは動画フォルダ内にカバー画像（cover.jpgなど）が必要です。動画フォルダに画像を追加して再スキャンしてください。",
     "noMatchingCovers": "該当する俳優のカバーが見つかりません",
-    "tryOtherActor": "他の俳優を選択するか「すべて」を選択してください"
+    "tryOtherActor": "他の俳優を選択するか「すべて」を選択してください",
+    "searchActor": "出演者を検索...",
+    "noMatchingActor": "一致する出演者が見つかりません"
   },
   "common": {
     "back": "戻る",

@@ -259,7 +259,9 @@
     "noCoversTitle": "未检测到带封面的视频",
     "noCoversDesc": "3D 封面流需要视频文件夹内包含封面图片（如 cover.jpg）。请在视频子目录下添加封面后重新扫描。",
     "noMatchingCovers": "未找到匹配该演员的封面",
-    "tryOtherActor": "请尝试切换其他演员或选择全部"
+    "tryOtherActor": "请尝试切换其他演员或选择全部",
+    "searchActor": "搜索演员...",
+    "noMatchingActor": "未找到匹配的演员"
   },
   "common": {
     "back": "返回",
