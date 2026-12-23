@@ -17,6 +17,7 @@ import { normalizeCoverAspectRatio } from '@/utils/coverAspectRatio';
 const KEY_THEME = 'theme';
 const KEY_LIGHT_THEME = 'lightTheme';
 const KEY_DARK_THEME = 'darkTheme';
+const KEY_LOGO_FOLLOW_THEME = 'logoFollowTheme';
 const KEY_LANGUAGE = 'language';
 const KEY_STARTUP_PAGE = 'startupPage';
 const KEY_SIDEBAR_TAB_ORDER = 'sidebarTabOrder';
@@ -77,6 +78,24 @@ export async function getStoredDarkTheme(): Promise<DarkThemeId | null> {
  */
 export async function setStoredDarkTheme(themeId: DarkThemeId): Promise<void> {
   await db.settings.put({ key: KEY_DARK_THEME, value: normalizeDarkThemeId(themeId) });
+}
+
+/**
+ * 获取本地存储的 Logo 跟随主题色开关状态
+ * @returns 开关布尔值，未存储时返回 null
+ */
+export async function getStoredLogoFollowTheme(): Promise<boolean | null> {
+  const entry = await db.settings.get(KEY_LOGO_FOLLOW_THEME);
+  if (typeof entry?.value !== 'boolean') return null;
+  return entry.value;
+}
+
+/**
+ * 保存 Logo 跟随主题色开关状态到本地数据库
+ * @param enabled 是否开启 Logo 跟随主题色
+ */
+export async function setStoredLogoFollowTheme(enabled: boolean): Promise<void> {
+  await db.settings.put({ key: KEY_LOGO_FOLLOW_THEME, value: enabled });
 }
 
 /**

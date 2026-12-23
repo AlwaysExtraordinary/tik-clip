@@ -126,7 +126,9 @@ export const AboutSettings: React.FC = () => {
 
         <div className="flex flex-col items-center gap-1.5">
           <div className="flex items-center gap-2">
-            <h4 className="text-lg font-bold tracking-tight text-accent">TikClip</h4>
+            <h4 className="text-lg font-bold tracking-tight text-(--brand-logo-wordmark) transition-colors duration-200">
+              TikClip
+            </h4>
             <Chip size="sm" variant="soft" color="default" className="tabular-nums">
               {`v${currentVersion}`}
             </Chip>

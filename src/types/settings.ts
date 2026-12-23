@@ -25,6 +25,7 @@ export interface AppSettings {
   theme: ThemeMode;
   lightTheme?: LightThemeId;
   darkTheme?: DarkThemeId;
+  logoFollowTheme?: boolean;
   language: SupportedLanguage;
   startupPage?: StartupPage;
   sidebarTabOrder?: SidebarTabId[];

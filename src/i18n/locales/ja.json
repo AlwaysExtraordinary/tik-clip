@@ -27,6 +27,7 @@
     "themeSystem": "システム",
     "lightThemePalette": "ライトテーマ配色",
     "darkThemePalette": "ダークテーマ配色",
+    "logoFollowTheme": "ロゴをテーマカラーに合わせる",
     "themeActiveBadge": "適用中",
     "themes": {
       "light": {
