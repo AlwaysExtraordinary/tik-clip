@@ -53,8 +53,8 @@
     "tabPlayback": "播放器",
     "tabCoverflow": "封面流",
     "tabAbout": "关于",
-    "clipsRandomMode": "开启片段随机播放模式",
-    "clipsRandomModeDesc": "开启后，片段流将直接从已有影片中随机挑选并从随机进度开始播放",
+    "clipsRandomMode": "片段随机进度模式",
+    "clipsRandomModeDesc": "片段将从已有影片中随机进度播放",
     "clipTimerStyle": "计时器样式",
     "clipTimerStyleDesc": "切换片段倒计时器的显示样式",
     "clipTimerStyleCapsule": "胶囊型",
@@ -140,6 +140,7 @@
   "clipsFeed": {
     "title": "片段流",
     "randomFeed": "随机流",
+    "randomProgress": "随机进度",
     "selectTag": "选择标签",
     "selectCategory": "选择类别",
     "selectActor": "选择演员",

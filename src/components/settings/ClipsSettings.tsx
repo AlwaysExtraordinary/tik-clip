@@ -1,6 +1,6 @@
 /**
  * @file ClipsSettings.tsx
- * @description 片段设置模块：片段随机播放模式、计时器样式等片段流相关偏好设置
+ * @description 片段设置模块：片段随机进度模式、计时器样式等片段流相关偏好设置
  */
 
 import React from 'react';
@@ -35,7 +35,7 @@ export const ClipsSettings: React.FC = () => {
         variant="secondary"
         className="rounded-2xl border border-border/70 divide-y divide-border/50"
       >
-        {/* 开启片段随机播放模式 */}
+        {/* 片段随机进度模式 */}
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">
           <div className="flex flex-col gap-0.5 min-w-0">
             <label className="text-sm font-medium text-foreground">

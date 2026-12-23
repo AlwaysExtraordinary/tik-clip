@@ -53,8 +53,8 @@
     "tabPlayback": "Player",
     "tabCoverflow": "Coverflow",
     "tabAbout": "About",
-    "clipsRandomMode": "Random Clip Playback Mode",
-    "clipsRandomModeDesc": "Pick random videos from your library and start from random timestamps instead of edited clips",
+    "clipsRandomMode": "Random Progress Mode",
+    "clipsRandomModeDesc": "Play clips from random timestamps in your existing videos",
     "clipTimerStyle": "Timer Style",
     "clipTimerStyleDesc": "Choose the display style of the clip countdown timer",
     "clipTimerStyleCapsule": "Capsule",
@@ -140,6 +140,7 @@
   "clipsFeed": {
     "title": "Clips Feed",
     "randomFeed": "Random Feed",
+    "randomProgress": "Random Progress",
     "selectTag": "Select Tag",
     "selectCategory": "Select Category",
     "selectActor": "Select Actor",
