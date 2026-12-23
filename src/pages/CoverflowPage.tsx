@@ -11,6 +11,10 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useResolvedTheme } from '@/hooks/useTheme';
 import { Icon } from '@iconify/react';
 import { EmptyState } from '@/components/video/EmptyState';
+import {
+  CoverflowBackground,
+  CoverflowBackgroundHandle,
+} from '@/components/coverflow/CoverflowBackground';
 import { CoverflowCanvas } from '@/components/coverflow/CoverflowCanvas';
 import { CoverflowNavbar } from '@/components/coverflow/CoverflowNavbar';
 import { MovieInfoPanel } from '@/components/coverflow/MovieInfoPanel';
@@ -78,7 +82,8 @@ const getInitialViewMode = (): ViewMode => {
 export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { showCoverflowPreview, coverflowLoopScroll, coverAspectRatio } = useSettingsStore();
+  const { showCoverflowPreview, coverflowLoopScroll, coverflowBackground, coverAspectRatio } =
+    useSettingsStore();
   const { mode: resolvedThemeMode, palette: activeThemePalette } = useResolvedTheme();
 
   const { directoryRef, directoryHandle, isScanning, hasDirectoryPermission } = useDirectory();
@@ -91,6 +96,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
 
   const [scene, setScene] = useState<CoverflowScene | null>(null);
   const sceneRef = useRef<CoverflowScene | null>(null);
+  const backgroundRef = useRef<CoverflowBackgroundHandle | null>(null);
   const [movies, setMovies] = useState<CoverflowMovie[]>([]);
   const moviesRef = useRef<CoverflowMovie[]>([]);
 
@@ -482,6 +488,11 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
   const handleMovieChange = useCallback(
     (movie: CoverflowMovie | null, index: number, total: number) => {
       latestMovieInfoRef.current = { movie, index, total };
+      // 命令式通知创意背景层更新当前居中封面（列表滚动零 React 重渲染）
+      backgroundRef.current?.setActiveMovie(
+        movie,
+        movie ? sceneRef.current?.getCardFrontImage(movie.id) : undefined
+      );
       // 仅在详情聚焦模式（InfoPanel 与页码可见）同步至 React 状态，列表滚动零重渲染
       if (viewStateRef.current === VIEW_STATES.DETAIL) {
         setCurrentMovie(movie);
@@ -491,6 +502,23 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
     },
     []
   );
+
+  // 命令式传递连续滚动偏移给视差背景层，避免任何 React 重渲染
+  const handleScrollProgress = useCallback((scrollOffset: number) => {
+    backgroundRef.current?.setScrollOffset(scrollOffset);
+  }, []);
+
+  // 详情聚焦态下切换至「封面流光」时，立即将当前封面同步至背景层
+  useEffect(() => {
+    if (coverflowBackground !== 'ambient' || viewStateRef.current !== VIEW_STATES.DETAIL) return;
+    const latestMovie = latestMovieInfoRef.current.movie;
+    if (latestMovie) {
+      backgroundRef.current?.setActiveMovie(
+        latestMovie,
+        sceneRef.current?.getCardFrontImage(latestMovie.id)
+      );
+    }
+  }, [coverflowBackground]);
 
   const handleStateChange = useCallback((st: ViewState) => {
     viewStateRef.current = st;
@@ -625,11 +653,23 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
 
   return (
     <div className="@container relative w-full h-full overflow-hidden select-none">
+      {/* 创意背景层（位于透明 WebGL 画布之下，不影响 Three.js 静止自动休眠） */}
+      <CoverflowBackground
+        ref={backgroundRef}
+        styleType={coverflowBackground}
+        themeMode={resolvedThemeMode}
+        themePalette={activeThemePalette}
+        coverAspectRatio={coverAspectRatio}
+        isFocused={viewState === VIEW_STATES.DETAIL || isCoverOpen}
+        isPaused={!isVisible}
+      />
+
       {/* 3D WebGL 画布 */}
       <CoverflowCanvas
         viewMode={viewMode}
         showPreview={showCoverflowPreview}
         loopScroll={coverflowLoopScroll}
+        transparentBackground={coverflowBackground !== 'solid'}
         coverAspectRatio={coverAspectRatio}
         onSceneReady={handleSceneReady}
         onMovieChange={handleMovieChange}
@@ -637,6 +677,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         onPlayVideo={handlePlayVideo}
         onPlayClip={handlePlayClip}
         onCoverOpenChange={handleCoverOpenChange}
+        onScrollProgress={handleScrollProgress}
       />
 
       {/* 筛选无匹配结果时的温和提示 */}

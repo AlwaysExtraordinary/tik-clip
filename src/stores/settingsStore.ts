@@ -8,6 +8,7 @@ import {
   SidebarTabId,
   ClipTimerStyle,
   CoverAspectRatio,
+  CoverflowBackgroundStyle,
 } from '@/types/settings';
 import {
   getStoredTheme,
@@ -28,6 +29,8 @@ import {
   setStoredHiddenSidebarTabs,
   getStoredCoverAspectRatio,
   setStoredCoverAspectRatio,
+  getStoredCoverflowBackground,
+  setStoredCoverflowBackground,
 } from '@/db/settings';
 import {
   DEFAULT_SIDEBAR_TAB_ORDER,
@@ -46,6 +49,10 @@ import {
   isSameCoverAspectRatio,
   normalizeCoverAspectRatio,
 } from '@/utils/coverAspectRatio';
+import {
+  DEFAULT_COVERFLOW_BACKGROUND,
+  normalizeCoverflowBackground,
+} from '@/utils/coverflowBackground';
 import i18n from '@/i18n';
 
 const STORAGE_KEY_THEME = 'tik_clip_theme';
@@ -56,6 +63,7 @@ const STORAGE_KEY_SIDEBAR_TAB_ORDER = 'tik_clip_sidebar_tab_order';
 const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
 const STORAGE_KEY_CLIP_TIMER_STYLE = 'tik_clip_timer_style';
 const STORAGE_KEY_COVER_ASPECT_RATIO = 'tik_clip_cover_aspect_ratio';
+const STORAGE_KEY_COVERFLOW_BACKGROUND = 'tik_clip_coverflow_background';
 let hasThemeMutated = false;
 let hasLightThemeMutated = false;
 let hasDarkThemeMutated = false;
@@ -63,6 +71,7 @@ let hasLogoFollowThemeMutated = false;
 let hasSidebarTabOrderMutated = false;
 let hasHiddenSidebarTabsMutated = false;
 let hasCoverAspectRatioMutated = false;
+let hasCoverflowBackgroundMutated = false;
 
 // 从 localStorage 同步读取初始外观模式，避免启动闪烁
 const getInitialTheme = (): ThemeMode => {
@@ -139,6 +148,19 @@ const getInitialCoverflowLoopScroll = (): boolean => {
   } catch {
     return false;
   }
+};
+
+// 从 localStorage 同步读取初始封面流背景风格，避免首屏闪烁
+const getInitialCoverflowBackground = (): CoverflowBackgroundStyle => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_COVERFLOW_BACKGROUND);
+    if (saved) {
+      return normalizeCoverflowBackground(saved);
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return DEFAULT_COVERFLOW_BACKGROUND;
 };
 
 // 从 localStorage 同步读取初始自定义封面比例配置，避免启动首帧比例闪烁
@@ -245,6 +267,7 @@ interface SettingsState {
   showThumbnailPreview: boolean; //是否显示进度条缩略图
   showCoverflowPreview: boolean; //是否开启封面流展示预览
   coverflowLoopScroll: boolean; //是否开启封面流循环滚动
+  coverflowBackground: CoverflowBackgroundStyle; //封面流创意背景风格
   coverAspectRatio: CoverAspectRatio; //自定义封面比例（高度、宽度、单封面宽度）
   showSinglePageCover: boolean; //视频页是否显示正面单页封面
   clipsRandomVideoMode: boolean; //是否开启片段随机播放模式
@@ -266,6 +289,7 @@ interface SettingsState {
   toggleShowCoverflowPreview: () => void;
   setCoverflowLoopScroll: (enabled: boolean) => void;
   toggleCoverflowLoopScroll: () => void;
+  setCoverflowBackground: (style: CoverflowBackgroundStyle) => void;
   setCoverAspectRatio: (ratio: CoverAspectRatio) => void;
   resetCoverAspectRatio: () => void;
   setShowSinglePageCover: (show: boolean) => void;
@@ -279,6 +303,7 @@ interface SettingsState {
   initSidebarTabOrder: () => Promise<void>;
   initHiddenSidebarTabs: () => Promise<void>;
   initCoverAspectRatio: () => Promise<void>;
+  initCoverflowBackground: () => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -294,6 +319,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   showThumbnailPreview: getInitialThumbnailPreview(),
   showCoverflowPreview: getInitialCoverflowPreview(),
   coverflowLoopScroll: getInitialCoverflowLoopScroll(),
+  coverflowBackground: getInitialCoverflowBackground(),
   coverAspectRatio: getInitialCoverAspectRatio(),
   showSinglePageCover: getInitialSinglePageCover(),
   clipsRandomVideoMode: getInitialClipsRandomVideoMode(),
@@ -484,6 +510,21 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
       return { coverflowLoopScroll: next };
     }),
+  /**
+   * 设置封面流背景风格并同步持久化至 localStorage 与 Dexie
+   * @param style 封面流背景风格 ID
+   */
+  setCoverflowBackground: (style) => {
+    const normalized = normalizeCoverflowBackground(style);
+    hasCoverflowBackgroundMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_COVERFLOW_BACKGROUND, normalized);
+    } catch {
+      // 忽略存储错误
+    }
+    set({ coverflowBackground: normalized });
+    setStoredCoverflowBackground(normalized).catch(console.error);
+  },
   /**
    * 设置自定义封面比例并同步持久化至 localStorage 与 Dexie
    * @param ratio 封面比例配置
@@ -678,6 +719,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         // 忽略存储错误
       }
       set({ coverAspectRatio: stored });
+    } catch {
+      // 忽略错误，使用回退值
+    }
+  },
+  initCoverflowBackground: async () => {
+    try {
+      const stored = await getStoredCoverflowBackground();
+      if (!stored || hasCoverflowBackgroundMutated) return;
+      try {
+        localStorage.setItem(STORAGE_KEY_COVERFLOW_BACKGROUND, stored);
+      } catch {
+        // 忽略存储错误
+      }
+      set({ coverflowBackground: stored });
     } catch {
       // 忽略错误，使用回退值
     }

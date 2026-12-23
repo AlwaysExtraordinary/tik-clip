@@ -5,9 +5,11 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@iconify/react';
-import { Input, Label, Surface, Switch, TextField } from '@heroui/react';
+import { Input, Label, ListBox, Select, Surface, Switch, TextField } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { CoverflowBackgroundStyle } from '@/types/settings';
+import { COVERFLOW_BACKGROUND_OPTIONS } from '@/utils/coverflowBackground';
 import {
   CoverRatioFieldKey,
   CoverRatioValidationErrorCode,
@@ -32,6 +34,8 @@ export const CoverflowSettings: React.FC = () => {
     setShowCoverflowPreview,
     coverflowLoopScroll,
     setCoverflowLoopScroll,
+    coverflowBackground,
+    setCoverflowBackground,
     showSinglePageCover,
     setShowSinglePageCover,
     coverAspectRatio,
@@ -188,6 +192,48 @@ export const CoverflowSettings: React.FC = () => {
               </Switch.Control>
             </Switch.Content>
           </Switch>
+        </div>
+
+        {/* 封面流创意背景 */}
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <label className="text-sm font-medium text-foreground">
+              {t('settings.coverflowBackground')}
+            </label>
+            <span className="text-xs text-foreground-muted">
+              {t('settings.coverflowBackgroundDesc')}
+            </span>
+          </div>
+          <Select
+            value={coverflowBackground}
+            onChange={(key) => {
+              if (key) setCoverflowBackground(key as CoverflowBackgroundStyle);
+            }}
+            aria-label={t('settings.coverflowBackground')}
+            className="w-38 sm:w-44 shrink-0"
+          >
+            <Select.Trigger className="text-sm rounded-full">
+              <Select.Value className="text-sm truncate" />
+              <Select.Indicator className="text-foreground-muted" />
+            </Select.Trigger>
+            <Select.Popover>
+              <ListBox>
+                {COVERFLOW_BACKGROUND_OPTIONS.map((option) => (
+                  <ListBox.Item key={option.id} id={option.id} textValue={t(option.labelKey)}>
+                    <div className="flex items-center gap-2">
+                      <Icon
+                        icon={option.icon}
+                        className="size-4 text-foreground-muted shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{t(option.labelKey)}</span>
+                    </div>
+                    <ListBox.ItemIndicator className="text-accent" />
+                  </ListBox.Item>
+                ))}
+              </ListBox>
+            </Select.Popover>
+          </Select>
         </div>
       </Surface>
 

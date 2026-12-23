@@ -68,6 +68,12 @@
     "coverflowPreviewDesc": "カバーフローでカバーをクリックして拡大プレビュー",
     "coverflowLoopScroll": "カバーをループスクロール",
     "coverflowLoopScrollDesc": "オンにするとカバーがゆっくりループスクロールし、マウスホバー時に停止します",
+    "coverflowBackground": "カバーフロー背景",
+    "coverflowBackgroundDesc": "カバーフローの背景エフェクトと空間演出を選択します",
+    "coverflowBgSolid": "デフォルト",
+    "coverflowBgAurora": "オーロラ",
+    "coverflowBgAmbient": "カバー連動光",
+    "coverflowBgDotGrid": "ドットグリッド",
     "coverAspectRatio": "カスタムカバー比率",
     "coverAspectRatioDesc": "カバーフローと動画ページのカバー一覧の表示比率を設定します",
     "coverRatioHeight": "高さ",
@@ -273,6 +279,8 @@
     "save": "保存",
     "loading": "読み込み中...",
     "more": "その他",
+    "expand": "展開",
+    "collapse": "折りたたむ",
     "clearFilters": "フィルターをクリア"
   },
   "updater": {
