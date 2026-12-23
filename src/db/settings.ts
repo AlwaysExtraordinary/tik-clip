@@ -26,6 +26,7 @@ const KEY_SIDEBAR_TAB_ORDER = 'sidebarTabOrder';
 const KEY_HIDDEN_SIDEBAR_TABS = 'hiddenSidebarTabs';
 const KEY_COVER_ASPECT_RATIO = 'coverAspectRatio';
 const KEY_COVERFLOW_BACKGROUND = 'coverflowBackground';
+const KEY_BLUR_COVERS = 'blurCovers';
 const KEY_DIR_HANDLE = 'videoDirectoryHandle';
 const KEY_DIR_PATH = 'videoDirectoryPath';
 const KEY_DIR_NAME = 'videoDirectoryName';
@@ -217,6 +218,24 @@ export async function setStoredCoverflowBackground(style: CoverflowBackgroundSty
     key: KEY_COVERFLOW_BACKGROUND,
     value: normalizeCoverflowBackground(style),
   });
+}
+
+/**
+ * 获取本地存储的模糊封面开关状态
+ * @returns 开关布尔值，未存储时返回 null
+ */
+export async function getStoredBlurCovers(): Promise<boolean | null> {
+  const entry = await db.settings.get(KEY_BLUR_COVERS);
+  if (typeof entry?.value !== 'boolean') return null;
+  return entry.value;
+}
+
+/**
+ * 保存模糊封面开关状态到本地数据库
+ * @param enabled 是否开启模糊封面
+ */
+export async function setStoredBlurCovers(enabled: boolean): Promise<void> {
+  await db.settings.put({ key: KEY_BLUR_COVERS, value: enabled });
 }
 
 /**

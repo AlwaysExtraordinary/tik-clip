@@ -38,6 +38,8 @@ export const CoverflowSettings: React.FC = () => {
     setCoverflowBackground,
     showSinglePageCover,
     setShowSinglePageCover,
+    blurCovers,
+    setBlurCovers,
     coverAspectRatio,
     setCoverAspectRatio,
     resetCoverAspectRatio,
@@ -237,8 +239,11 @@ export const CoverflowSettings: React.FC = () => {
         </div>
       </Surface>
 
-      {/* 视频库显示单页封面 */}
-      <Surface variant="secondary" className="rounded-2xl border border-border/70">
+      {/* 封面展示偏好（单页封面、模糊封面） */}
+      <Surface
+        variant="secondary"
+        className="rounded-2xl border border-border/70 divide-y divide-border/50"
+      >
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">
           <div className="flex flex-col gap-0.5 min-w-0">
             <label className="text-sm font-medium text-foreground">
@@ -252,6 +257,30 @@ export const CoverflowSettings: React.FC = () => {
             isSelected={showSinglePageCover}
             onChange={setShowSinglePageCover}
             aria-label={t('settings.singlePageCover')}
+            size="md"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+
+        {/* 模糊封面 */}
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <label className="text-sm font-medium text-foreground">
+              {t('settings.blurCovers')}
+            </label>
+            <span className="text-xs text-foreground-muted">
+              {t('settings.blurCoversDesc')}
+            </span>
+          </div>
+          <Switch
+            isSelected={blurCovers}
+            onChange={setBlurCovers}
+            aria-label={t('settings.blurCovers')}
             size="md"
           >
             <Switch.Content>

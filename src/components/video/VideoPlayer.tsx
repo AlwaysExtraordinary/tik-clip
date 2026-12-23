@@ -208,6 +208,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const showThumbnailPreview = useSettingsStore((state) => state.showThumbnailPreview);
   const autoFillVideoEdges = useSettingsStore((state) => state.autoFillVideoEdges);
   const clipTimerStyle = useSettingsStore((state) => state.clipTimerStyle);
+  const blurCovers = useSettingsStore((state) => state.blurCovers);
 
   const activeFitMode = fitModeProp ?? detailFitMode;
   const handleToggleFitMode = onToggleFitMode ?? toggleDetailFitMode;
@@ -1188,7 +1189,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               src={transitionCoverUrl}
               alt=""
               data-vt-cover-img="true"
-              className="h-full w-full scale-105 object-cover object-center blur-sm brightness-75"
+              className={cn(
+                'h-full w-full object-cover object-center brightness-75',
+                blurCovers ? 'scale-115 blur-xl' : 'scale-105 blur-sm'
+              )}
             />
             <div className="absolute inset-0 bg-black/20" />
           </div>

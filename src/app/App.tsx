@@ -21,6 +21,7 @@ export const App: React.FC = () => {
   const initHiddenSidebarTabs = useSettingsStore((state) => state.initHiddenSidebarTabs);
   const initCoverAspectRatio = useSettingsStore((state) => state.initCoverAspectRatio);
   const initCoverflowBackground = useSettingsStore((state) => state.initCoverflowBackground);
+  const initBlurCovers = useSettingsStore((state) => state.initBlurCovers);
 
   useEffect(() => {
     initLanguage();
@@ -29,6 +30,7 @@ export const App: React.FC = () => {
     initHiddenSidebarTabs();
     initCoverAspectRatio();
     initCoverflowBackground();
+    initBlurCovers();
   }, [
     initLanguage,
     initStartupPage,
@@ -36,6 +38,7 @@ export const App: React.FC = () => {
     initHiddenSidebarTabs,
     initCoverAspectRatio,
     initCoverflowBackground,
+    initBlurCovers,
   ]);
 
   return <RouterProvider router={router} />;

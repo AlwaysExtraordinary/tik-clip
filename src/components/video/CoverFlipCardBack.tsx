@@ -58,6 +58,7 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
 }) => {
   const { t } = useTranslation();
   const coverAspectRatio = useSettingsStore((state) => state.coverAspectRatio);
+  const blurCovers = useSettingsStore((state) => state.blurCovers);
   const ratioMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
 
   // 解析类别、演员与有效外链列表
@@ -409,7 +410,10 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
                     src={coverUrl}
                     alt=""
                     draggable={false}
-                    className="h-full w-full object-cover object-center"
+                    className={cn(
+                      'h-full w-full object-cover object-center transition-[scale,filter] duration-300',
+                      blurCovers && 'blur-md scale-115'
+                    )}
                   />
                 </button>
               )}
@@ -476,8 +480,9 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
                   alt=""
                   draggable={false}
                   className={cn(
-                    'h-full w-full object-cover',
-                    isSinglePageDisplay ? 'object-right' : 'object-center'
+                    'h-full w-full object-cover transition-[scale,filter] duration-300',
+                    isSinglePageDisplay ? 'object-right' : 'object-center',
+                    blurCovers && 'blur-sm scale-115'
                   )}
                 />
               </button>

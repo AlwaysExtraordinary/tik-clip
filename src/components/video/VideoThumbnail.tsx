@@ -52,7 +52,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   onOpenCoverPreview,
 }) => {
   const { t } = useTranslation();
-  const { showSinglePageCover, coverAspectRatio } = useSettingsStore();
+  const { showSinglePageCover, coverAspectRatio, blurCovers } = useSettingsStore();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(eagerLoad);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(() =>
@@ -171,8 +171,9 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
           alt={alt}
           data-vt-eager-img={eagerLoad ? 'true' : undefined}
           className={cn(
-            'h-full w-full object-cover transition-transform duration-300',
-            isFrontCoverCropped ? 'object-right' : 'object-center'
+            'h-full w-full object-cover transition-[transform,scale,filter] duration-300',
+            isFrontCoverCropped ? 'object-right' : 'object-center',
+            blurCovers && 'blur-lg scale-120'
           )}
           loading={eagerLoad ? 'eager' : 'lazy'}
           onLoad={(e) => {

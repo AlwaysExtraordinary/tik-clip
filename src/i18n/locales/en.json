@@ -64,6 +64,8 @@
     "autoFillVideoEdges": "Auto-fill Video Edges",
     "singlePageCover": "Display Front Cover in Library",
     "singlePageCoverDesc": "Show only the front single-page cover, full cover by default",
+    "blurCovers": "Blur Covers",
+    "blurCoversDesc": "Add a blur effect to all covers in Library and Coverflow",
     "coverflowPreview": "Coverflow Preview",
     "coverflowPreviewDesc": "Click cover in coverflow to zoom in and preview",
     "coverflowLoopScroll": "Loop Scroll Covers",

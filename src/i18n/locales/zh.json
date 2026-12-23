@@ -64,6 +64,8 @@
     "autoFillVideoEdges": "自动填充视频边缘",
     "singlePageCover": "视频库显示单页封面",
     "singlePageCoverDesc": "开启后封面图仅显示正面单页封面，默认显示完整封面",
+    "blurCovers": "模糊封面",
+    "blurCoversDesc": "为视频库和封面流中的所有封面添加模糊效果",
     "coverflowPreview": "封面流展示预览",
     "coverflowPreviewDesc": "封面流点击放大预览封面",
     "coverflowLoopScroll": "循环滚动封面",

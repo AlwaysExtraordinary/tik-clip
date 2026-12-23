@@ -85,6 +85,8 @@ export class CoverflowScene {
   private transitionDirection: TransitionDirection = null;
   private showPreview = true;
   private loopScroll = false;
+  private blurCovers = false;
+  private latestRequestedMovies: CoverflowMovie[] = [];
   // 循环自动滚动速度缓动系数 (0 为完全静止，1 为全速滚动)
   private autoScrollSpeedFactor = 0;
   // 无预览模式下记录进入 DETAIL 前的列表滚动位置与初始卡片索引
@@ -385,7 +387,10 @@ export class CoverflowScene {
     }
 
     const nextMetrics = getCoverflowCardMetrics(normalized);
-    const existingMovies = [...this.cardManager.getMovies()];
+    const existingMovies =
+      this.cardManager.getMovies().length > 0
+        ? [...this.cardManager.getMovies()]
+        : [...this.latestRequestedMovies];
     const preservedIndex = this.selectedIndex;
     const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
 
@@ -395,18 +400,47 @@ export class CoverflowScene {
     this.cardManager.setCardMetrics(nextMetrics);
 
     if (existingMovies.length > 0) {
-      void this.rebuildMoviesForMetrics(existingMovies, preservedIndex);
+      void this.rebuildMovies(existingMovies, preservedIndex);
     } else {
       this.requestRender();
     }
   }
 
   /**
-   * 按最新卡片几何比例重建当前已加载电影列表的 3D 网格与纹理，并尽量保持当前选中项与视图状态
+   * 切换封面模糊模式，清空已有贴图缓存并重建全部 3D 卡片纹理
+   * @param enabled 是否开启模糊封面
+   */
+  public setBlurCovers(enabled: boolean): void {
+    if (this.blurCovers === enabled) return;
+    this.blurCovers = enabled;
+
+    const existingMovies =
+      this.cardManager.getMovies().length > 0
+        ? [...this.cardManager.getMovies()]
+        : [...this.latestRequestedMovies];
+    const preservedIndex = this.selectedIndex;
+    const selectedMesh = this.cardManager.getCardMeshes()[this.selectedIndex];
+
+    this.cancelBookPrewarm();
+    if (this.bookTransitionManager.isCoverOpen || this.bookTransitionManager.isTransitioning) {
+      this.bookTransitionManager.reset(selectedMesh, this.scene);
+    }
+    this.bookTransitionManager.invalidateTextureCache();
+    this.cardManager.setBlurCovers(enabled);
+
+    if (existingMovies.length > 0) {
+      void this.rebuildMovies(existingMovies, preservedIndex);
+    } else {
+      this.requestRender();
+    }
+  }
+
+  /**
+   * 按最新卡片比例或模糊配置重建当前已加载电影列表的 3D 网格与纹理，并尽量保持当前选中项与视图状态
    * @param movieList 当前电影数据列表
    * @param preservedIndex 需保持的选中索引
    */
-  private async rebuildMoviesForMetrics(
+  private async rebuildMovies(
     movieList: CoverflowMovie[],
     preservedIndex: number
   ): Promise<void> {
@@ -728,6 +762,7 @@ export class CoverflowScene {
     this.cancelBookPrewarm();
     this.bookTransitionManager.invalidateTextureCache();
     this.cardManager.clearCache();
+    this.latestRequestedMovies = [];
   }
 
   /**
@@ -737,6 +772,7 @@ export class CoverflowScene {
    * @param targetIndex 可选的指定目标索引
    */
   public async setMovies(movieList: CoverflowMovie[], targetIndex?: number): Promise<void> {
+    this.latestRequestedMovies = [...movieList];
     const currentMovies = this.cardManager.getMovies();
     const prevSelectedId = currentMovies[this.selectedIndex]?.id;
     const foundIdx = prevSelectedId ? movieList.findIndex((m) => m.id === prevSelectedId) : -1;

@@ -82,8 +82,13 @@ const getInitialViewMode = (): ViewMode => {
 export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { showCoverflowPreview, coverflowLoopScroll, coverflowBackground, coverAspectRatio } =
-    useSettingsStore();
+  const {
+    showCoverflowPreview,
+    coverflowLoopScroll,
+    coverflowBackground,
+    coverAspectRatio,
+    blurCovers,
+  } = useSettingsStore();
   const { mode: resolvedThemeMode, palette: activeThemePalette } = useResolvedTheme();
 
   const { directoryRef, directoryHandle, isScanning, hasDirectoryPermission } = useDirectory();
@@ -671,6 +676,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         loopScroll={coverflowLoopScroll}
         transparentBackground={coverflowBackground !== 'solid'}
         coverAspectRatio={coverAspectRatio}
+        blurCovers={blurCovers}
         onSceneReady={handleSceneReady}
         onMovieChange={handleMovieChange}
         onStateChange={handleStateChange}

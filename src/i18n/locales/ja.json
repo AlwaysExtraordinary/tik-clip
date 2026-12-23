@@ -64,6 +64,8 @@
     "autoFillVideoEdges": "動画の余白を自動補完",
     "singlePageCover": "ライブラリで単一ページ表紙を表示",
     "singlePageCoverDesc": "オンにすると正面の単一ページ表紙のみを表示します（デフォルトは全体表示）",
+    "blurCovers": "カバーをぼかす",
+    "blurCoversDesc": "ライブラリとカバーフローのすべてのカバーにぼかし効果を追加します",
     "coverflowPreview": "カバーフロープレビュー表示",
     "coverflowPreviewDesc": "カバーフローでカバーをクリックして拡大プレビュー",
     "coverflowLoopScroll": "カバーをループスクロール",

@@ -17,6 +17,7 @@ interface CoverflowCanvasProps {
   transparentBackground?: boolean;
   viewMode?: ViewMode;
   coverAspectRatio?: CoverAspectRatio;
+  blurCovers?: boolean;
   className?: string;
 }
 
@@ -38,6 +39,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     transparentBackground,
     viewMode,
     coverAspectRatio,
+    blurCovers,
     className = '',
   }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,6 +58,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
   const transparentBackgroundRef = useRef(transparentBackground);
   const viewModeRef = useRef(viewMode);
   const coverAspectRatioRef = useRef(coverAspectRatio);
+  const blurCoversRef = useRef(blurCovers);
 
   useEffect(() => {
     onMovieChangeRef.current = onMovieChange;
@@ -70,6 +73,7 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
     transparentBackgroundRef.current = transparentBackground;
     viewModeRef.current = viewMode;
     coverAspectRatioRef.current = coverAspectRatio;
+    blurCoversRef.current = blurCovers;
   });
 
   useEffect(() => {
@@ -101,6 +105,12 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
       sceneRef.current.setCoverAspectRatio(coverAspectRatio);
     }
   }, [coverAspectRatio]);
+
+  useEffect(() => {
+    if (sceneRef.current && blurCovers !== undefined) {
+      sceneRef.current.setBlurCovers(blurCovers);
+    }
+  }, [blurCovers]);
 
   useEffect(() => {
     if (!canvasRef.current || !containerRef.current) return;
@@ -146,6 +156,10 @@ export const CoverflowCanvas: React.FC<CoverflowCanvasProps> = memo(
 
     if (coverAspectRatioRef.current) {
       scene.setCoverAspectRatio(coverAspectRatioRef.current);
+    }
+
+    if (blurCoversRef.current !== undefined) {
+      scene.setBlurCovers(blurCoversRef.current);
     }
 
     sceneRef.current = scene;

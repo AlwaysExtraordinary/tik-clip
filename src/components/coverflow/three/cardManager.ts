@@ -34,6 +34,7 @@ export class CardManager {
   private plasticEdgeMat!: THREE.MeshBasicMaterial;
 
   private reflectionBaseOpacity: number = REFLECTION_CONFIG.opacityDark;
+  private blurCovers = false;
 
   constructor(initialMetrics: CoverflowCardMetrics = getCoverflowCardMetrics(DEFAULT_COVER_ASPECT_RATIO)) {
     this.cardMetrics = initialMetrics;
@@ -111,6 +112,16 @@ export class CardManager {
     this.buildCardGeometries();
   }
 
+  /**
+   * 切换封面模糊状态并清空纹理缓存，以便按新清晰度重建卡片材质
+   * @param enabled 是否开启模糊封面
+   */
+  public setBlurCovers(enabled: boolean): void {
+    if (this.blurCovers === enabled) return;
+    this.blurCovers = enabled;
+    this.clearCache();
+  }
+
   // 为倒影生成带有微磨砂高斯模糊的降采样纹理 Canvas
   private createBlurredCanvas(source: HTMLCanvasElement, blurRadius: number): HTMLCanvasElement {
     const canvas = document.createElement('canvas');
@@ -136,7 +147,8 @@ export class CardManager {
       const { frontCanvas, spineCanvas, backCanvas } = await processCoverSpreadTexture(
         movie.textureUrl,
         movie.title,
-        this.cardMetrics.aspectRatio
+        this.cardMetrics.aspectRatio,
+        this.blurCovers
       );
 
       const frontTex = new THREE.CanvasTexture(frontCanvas);

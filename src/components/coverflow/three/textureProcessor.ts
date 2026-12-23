@@ -18,6 +18,10 @@ export interface ProcessedCoverTextures {
 
 // 限制封面纹理最大高度，防止超大 2K/4K 封面导致显存与 Mipmap 生成开销激增
 const MAX_COVER_TEXTURE_HEIGHT = 1024;
+// 模糊封面模式下的纹理最大高度（高斯模糊本身会滤除高频细节，降采样可大幅提升生成性能）
+const MAX_BLURRED_COVER_TEXTURE_HEIGHT = 256;
+// 模糊半径相对纹理几何平均边长的比例，保证横竖封面视觉模糊强度一致
+const COVER_BLUR_RADIUS_RATIO = 0.055;
 
 // 创建指定尺寸的 Canvas 及其 2D 上下文
 function createCanvasWithContext(
@@ -102,16 +106,67 @@ function drawFallbackSpine(
 }
 
 /**
+ * 对画布应用边界像素钳位的高斯模糊，消除边缘透明或暗边伪影
+ * @param source 源画布
+ * @param blurRadius 高斯模糊半径（px）
+ */
+function applyClampedBlur(source: HTMLCanvasElement, blurRadius: number): HTMLCanvasElement {
+  const w = source.width;
+  const h = source.height;
+  const radius = Math.max(1, blurRadius);
+  const pad = Math.ceil(radius * 2.5);
+
+  const padded = createCanvasWithContext(w + pad * 2, h + pad * 2);
+  const output = createCanvasWithContext(w, h);
+  if (!padded || !output) return source;
+
+  const pCtx = padded.ctx;
+  // 钳位扩展四条边与四角（CLAMP_TO_EDGE），避免模糊核采样画布外透明像素产生暗边
+  pCtx.drawImage(source, 0, 0, w, 1, pad, 0, w, pad);
+  pCtx.drawImage(source, 0, h - 1, w, 1, pad, pad + h, w, pad);
+  pCtx.drawImage(source, 0, 0, 1, h, 0, pad, pad, h);
+  pCtx.drawImage(source, w - 1, 0, 1, h, pad + w, pad, pad, h);
+  pCtx.drawImage(source, 0, 0, 1, 1, 0, 0, pad, pad);
+  pCtx.drawImage(source, w - 1, 0, 1, 1, pad + w, 0, pad, pad);
+  pCtx.drawImage(source, 0, h - 1, 1, 1, 0, pad + h, pad, pad);
+  pCtx.drawImage(source, w - 1, h - 1, 1, 1, pad + w, pad + h, pad, pad);
+  pCtx.drawImage(source, 0, 0, w, h, pad, pad, w, h);
+
+  const outCtx = output.ctx;
+  if (typeof outCtx.filter === 'string') {
+    outCtx.filter = `blur(${radius}px)`;
+    outCtx.drawImage(padded.canvas, -pad, -pad);
+    outCtx.filter = 'none';
+    return output.canvas;
+  }
+
+  // 兼容不支持 Canvas 2D filter 的环境：降采样再平滑放大兜底
+  const downW = Math.max(8, Math.round(w / Math.max(4, radius)));
+  const downH = Math.max(8, Math.round(h / Math.max(4, radius)));
+  const small = createCanvasWithContext(downW, downH);
+  if (!small) return source;
+  small.ctx.imageSmoothingEnabled = true;
+  small.ctx.imageSmoothingQuality = 'high';
+  small.ctx.drawImage(source, 0, 0, downW, downH);
+  outCtx.imageSmoothingEnabled = true;
+  outCtx.imageSmoothingQuality = 'high';
+  outCtx.drawImage(small.canvas, 0, 0, w, h);
+  return output.canvas;
+}
+
+/**
  * 加载图片 URL 并将其裁剪/处理为 3 个独立的 Canvas 纹理：
  * { frontCanvas, spineCanvas, backCanvas }
  * @param imageSrc 图片地址（支持 Blob URL 与标准 URL）
  * @param title 封面标题（用于绘制在书脊与封底背面）
  * @param coverRatio 自定义封面比例配置
+ * @param blurCover 是否为封面图像添加高斯模糊效果
  */
 export function processCoverSpreadTexture(
   imageSrc: string,
   title = 'MOVIE TITLE',
-  coverRatio: CoverAspectRatio = DEFAULT_COVER_ASPECT_RATIO
+  coverRatio: CoverAspectRatio = DEFAULT_COVER_ASPECT_RATIO,
+  blurCover = false
 ): Promise<ProcessedCoverTextures> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -124,8 +179,9 @@ export function processCoverSpreadTexture(
 
       // 检查图片是否为展开图（宽高比超过当前配置对应的展开判定阈值），直接从原图裁剪绘制到目标 Canvas
       if (aspect > metrics.spreadAspectThreshold) {
-        const targetH = Math.min(ih, MAX_COVER_TEXTURE_HEIGHT);
-        const targetSideW = Math.min(MAX_COVER_TEXTURE_HEIGHT * 2, Math.max(1, targetH * metrics.singleAspectRatio));
+        const maxHeight = blurCover ? MAX_BLURRED_COVER_TEXTURE_HEIGHT : MAX_COVER_TEXTURE_HEIGHT;
+        const targetH = Math.min(ih, maxHeight);
+        const targetSideW = Math.min(maxHeight * 2, Math.max(1, targetH * metrics.singleAspectRatio));
         const frontWidthPx = iw * metrics.frontWidthRatio;
         const spineWidthPx = iw * metrics.spineWidthRatio;
         const backWidthPx = frontWidthPx;
@@ -184,6 +240,21 @@ export function processCoverSpreadTexture(
           targetH
         );
 
+        if (blurCover) {
+          const blurRadius = Math.max(
+            6,
+            Math.round(Math.sqrt(frontTarget.canvas.width * targetH) * COVER_BLUR_RADIUS_RATIO)
+          );
+          resolve({
+            frontCanvas: applyClampedBlur(frontTarget.canvas, blurRadius),
+            spineCanvas: hasImageSpine
+              ? applyClampedBlur(spineTarget.canvas, blurRadius)
+              : spineTarget.canvas,
+            backCanvas: applyClampedBlur(backTarget.canvas, blurRadius),
+          });
+          return;
+        }
+
         resolve({
           frontCanvas: frontTarget.canvas,
           spineCanvas: spineTarget.canvas,
@@ -204,7 +275,12 @@ export function processCoverSpreadTexture(
           ? Math.max(16, metrics.spineWidth * scale)
           : Math.max(24, spreadH * (41 / 537));
 
-      const frontTarget = createCanvasWithContext(sideWidthPx, spreadH);
+      const frontH = blurCover ? Math.min(spreadH, MAX_BLURRED_COVER_TEXTURE_HEIGHT) : spreadH;
+      const frontW = blurCover
+        ? Math.min(MAX_BLURRED_COVER_TEXTURE_HEIGHT * 2, Math.max(1, frontH * metrics.singleAspectRatio))
+        : sideWidthPx;
+
+      const frontTarget = createCanvasWithContext(frontW, frontH);
       const spineTarget = createCanvasWithContext(spineWidthPx, spreadH);
       const backTarget = createCanvasWithContext(sideWidthPx, spreadH);
 
@@ -222,7 +298,9 @@ export function processCoverSpreadTexture(
       bCtx.fillRect(0, 0, bw, bh);
 
       bCtx.save();
-      bCtx.filter = 'blur(10px) brightness(0.4)';
+      bCtx.filter = blurCover
+        ? `blur(${Math.max(18, Math.round(28 * uiScale))}px) brightness(0.4)`
+        : 'blur(10px) brightness(0.4)';
       drawImageCover(bCtx, img, 0, 0, iw, ih, bw, bh);
       bCtx.restore();
 
@@ -254,10 +332,16 @@ export function processCoverSpreadTexture(
       drawFallbackSpine(spineTarget.ctx, spineTarget.canvas.width, bh, title);
 
       // 3. 封面正面（右侧，按目标单封面比例居中裁剪防拉伸）
-      drawImageCover(frontTarget.ctx, img, 0, 0, iw, ih, frontTarget.canvas.width, bh);
+      drawImageCover(frontTarget.ctx, img, 0, 0, iw, ih, frontTarget.canvas.width, frontH);
+      const frontCanvas = blurCover
+        ? applyClampedBlur(
+            frontTarget.canvas,
+            Math.max(6, Math.round(Math.sqrt(frontTarget.canvas.width * frontH) * COVER_BLUR_RADIUS_RATIO))
+          )
+        : frontTarget.canvas;
 
       resolve({
-        frontCanvas: frontTarget.canvas,
+        frontCanvas,
         spineCanvas: spineTarget.canvas,
         backCanvas: backTarget.canvas,
       });

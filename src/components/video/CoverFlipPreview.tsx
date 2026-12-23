@@ -71,8 +71,22 @@ const CLOSE_DURATION_MS = 600;
 const REDUCED_MOTION_DURATION_MS = 160;
 const FALLBACK_FADE_DURATION_MS = 240;
 const TARGET_BORDER_RADIUS = 16;
+const THUMBNAIL_BLUR_PX = 16;
 const TAURI_TITLEBAR_HEIGHT = 32;
 const CLICK_DRAG_THRESHOLD_PX = 6;
+
+// 按卡片当前尺寸相对源缩略图尺寸的等比缩放系数计算 CSS 模糊半径，确保缩放与翻转全程视觉模糊度恒定
+function computeProportionalBlurPx(
+  currentWidth: number,
+  currentHeight: number,
+  from: RectBox
+): number {
+  const fromArea = from.width * from.height;
+  const currentArea = currentWidth * currentHeight;
+  if (fromArea <= 0 || currentArea <= 0) return THUMBNAIL_BLUR_PX;
+  const ratio = Math.sqrt(currentArea / fromArea);
+  return clamp(THUMBNAIL_BLUR_PX * ratio, THUMBNAIL_BLUR_PX, 72);
+}
 
 // 线性插值
 function lerp(a: number, b: number, t: number): number {
@@ -246,6 +260,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
   const { t } = useTranslation();
   const showSinglePageCover = useSettingsStore((state) => state.showSinglePageCover);
   const coverAspectRatio = useSettingsStore((state) => state.coverAspectRatio);
+  const blurCovers = useSettingsStore((state) => state.blurCovers);
   const ratioMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
   const isDark = useIsDarkTheme();
   const isDesktopFullscreen = useDesktopFullscreen();
@@ -415,6 +430,10 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
         cardEl.style.top = `${to.top}px`;
         cardEl.style.width = `${to.width}px`;
         cardEl.style.height = `${to.height}px`;
+        cardEl.style.setProperty(
+          '--cover-blur',
+          `${computeProportionalBlurPx(to.width, to.height, from).toFixed(2)}px`
+        );
         cardEl.style.borderRadius = `${TARGET_BORDER_RADIUS}px`;
         cardEl.style.opacity = `${clamp(p, 0, 1)}`;
         cardEl.style.transform = 'none';
@@ -451,6 +470,10 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
       cardEl.style.top = `${cy - height * 0.5}px`;
       cardEl.style.width = `${width}px`;
       cardEl.style.height = `${height}px`;
+      cardEl.style.setProperty(
+        '--cover-blur',
+        `${computeProportionalBlurPx(width, height, from).toFixed(2)}px`
+      );
       cardEl.style.borderRadius = `${radius}px`;
       cardEl.style.opacity = '1';
       cardEl.style.transform = `perspective(1600px) translate3d(0, 0, ${translateZ.toFixed(2)}px) rotateX(${rotateX.toFixed(2)}deg) rotateY(${angle.toFixed(2)}deg)`;
@@ -513,6 +536,10 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
       cardEl.style.top = `${to.top}px`;
       cardEl.style.width = `${to.width}px`;
       cardEl.style.height = `${to.height}px`;
+      cardEl.style.setProperty(
+        '--cover-blur',
+        `${computeProportionalBlurPx(to.width, to.height, fromRectRef.current).toFixed(2)}px`
+      );
       cardEl.style.borderRadius = `${TARGET_BORDER_RADIUS}px`;
       cardEl.style.opacity = '1';
       cardEl.style.transform = 'none';
@@ -1024,9 +1051,11 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
                   src={coverUrl}
                   alt=""
                   draggable={false}
+                  style={blurCovers ? { filter: 'blur(var(--cover-blur, 16px))' } : undefined}
                   className={cn(
                     'h-full w-full object-cover',
-                    source.isFrontCoverCropped ? 'object-right' : 'object-center'
+                    source.isFrontCoverCropped ? 'object-right' : 'object-center',
+                    blurCovers && 'scale-120'
                   )}
                 />
               ) : (
@@ -1075,9 +1104,11 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
                     }
                     extractProfileFromImage(img);
                   }}
+                  style={blurCovers ? { filter: 'blur(var(--cover-blur, 16px))' } : undefined}
                   className={cn(
                     'h-full w-full object-cover select-none',
-                    isSinglePageDisplay ? 'object-right' : 'object-center'
+                    isSinglePageDisplay ? 'object-right' : 'object-center',
+                    blurCovers && 'scale-120'
                   )}
                 />
               ) : (
@@ -1169,6 +1200,7 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
                       }
                       extractProfileFromImage(img);
                     }}
+                    style={blurCovers ? { filter: 'blur(var(--cover-blur, 16px))' } : undefined}
                     className={cn(
                       'h-full w-full object-cover select-none',
                       phase === 'closing'
@@ -1177,7 +1209,8 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
                           : 'object-center'
                         : isSinglePageDisplay
                           ? 'object-right'
-                          : 'object-center'
+                          : 'object-center',
+                      blurCovers && 'scale-120'
                     )}
                   />
                 ) : (

@@ -31,6 +31,8 @@ import {
   setStoredCoverAspectRatio,
   getStoredCoverflowBackground,
   setStoredCoverflowBackground,
+  getStoredBlurCovers,
+  setStoredBlurCovers,
 } from '@/db/settings';
 import {
   DEFAULT_SIDEBAR_TAB_ORDER,
@@ -64,6 +66,7 @@ const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
 const STORAGE_KEY_CLIP_TIMER_STYLE = 'tik_clip_timer_style';
 const STORAGE_KEY_COVER_ASPECT_RATIO = 'tik_clip_cover_aspect_ratio';
 const STORAGE_KEY_COVERFLOW_BACKGROUND = 'tik_clip_coverflow_background';
+const STORAGE_KEY_BLUR_COVERS = 'tik_clip_blur_covers';
 const STORAGE_KEY_AUTO_FILL_VIDEO_EDGES = 'tik_clip_auto_fill_video_edges';
 let hasThemeMutated = false;
 let hasLightThemeMutated = false;
@@ -73,6 +76,7 @@ let hasSidebarTabOrderMutated = false;
 let hasHiddenSidebarTabsMutated = false;
 let hasCoverAspectRatioMutated = false;
 let hasCoverflowBackgroundMutated = false;
+let hasBlurCoversMutated = false;
 
 // 从 localStorage 同步读取初始外观模式，避免启动闪烁
 const getInitialTheme = (): ThemeMode => {
@@ -196,6 +200,16 @@ const getInitialSinglePageCover = (): boolean => {
   }
 };
 
+// 从 localStorage 同步读取初始模糊封面开关状态，避免首屏闪烁
+const getInitialBlurCovers = (): boolean => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_BLUR_COVERS);
+    return saved !== null ? saved === 'true' : false;
+  } catch {
+    return false;
+  }
+};
+
 // 从 localStorage 读取初始片段随机播放模式开关状态
 const getInitialClipsRandomVideoMode = (): boolean => {
   try {
@@ -282,6 +296,7 @@ interface SettingsState {
   coverflowBackground: CoverflowBackgroundStyle; //封面流创意背景风格
   coverAspectRatio: CoverAspectRatio; //自定义封面比例（高度、宽度、单封面宽度）
   showSinglePageCover: boolean; //视频页是否显示正面单页封面
+  blurCovers: boolean; //是否为视频库和封面流中的所有封面添加模糊效果
   clipsRandomVideoMode: boolean; //是否开启片段随机播放模式
   clipTimerStyle: ClipTimerStyle; //片段计时器样式（胶囊型 / 圆环形）
 
@@ -308,6 +323,8 @@ interface SettingsState {
   resetCoverAspectRatio: () => void;
   setShowSinglePageCover: (show: boolean) => void;
   toggleShowSinglePageCover: () => void;
+  setBlurCovers: (enabled: boolean) => void;
+  toggleBlurCovers: () => void;
   setClipsRandomVideoMode: (enabled: boolean) => void;
   toggleClipsRandomVideoMode: () => void;
   setClipTimerStyle: (style: ClipTimerStyle) => void;
@@ -318,6 +335,7 @@ interface SettingsState {
   initHiddenSidebarTabs: () => Promise<void>;
   initCoverAspectRatio: () => Promise<void>;
   initCoverflowBackground: () => Promise<void>;
+  initBlurCovers: () => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -337,6 +355,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   coverflowBackground: getInitialCoverflowBackground(),
   coverAspectRatio: getInitialCoverAspectRatio(),
   showSinglePageCover: getInitialSinglePageCover(),
+  blurCovers: getInitialBlurCovers(),
   clipsRandomVideoMode: getInitialClipsRandomVideoMode(),
   clipTimerStyle: getInitialClipTimerStyle(),
 
@@ -612,6 +631,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       return { showSinglePageCover: next };
     }),
   /**
+   * 设置模糊封面开关并同步持久化至 localStorage 与 Dexie
+   * @param enabled 是否开启模糊封面
+   */
+  setBlurCovers: (enabled) => {
+    hasBlurCoversMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_BLUR_COVERS, String(enabled));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ blurCovers: enabled });
+    setStoredBlurCovers(enabled).catch(console.error);
+  },
+  // 切换模糊封面开关
+  toggleBlurCovers: () => {
+    const next = !get().blurCovers;
+    get().setBlurCovers(next);
+  },
+  /**
    * 设置片段随机播放模式开关并持久化至 localStorage
    * @param enabled 是否开启片段随机播放模式
    */
@@ -771,6 +809,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         // 忽略存储错误
       }
       set({ coverflowBackground: stored });
+    } catch {
+      // 忽略错误，使用回退值
+    }
+  },
+  initBlurCovers: async () => {
+    try {
+      const stored = await getStoredBlurCovers();
+      if (stored === null || hasBlurCoversMutated) return;
+      try {
+        localStorage.setItem(STORAGE_KEY_BLUR_COVERS, String(stored));
+      } catch {
+        // 忽略存储错误
+      }
+      set({ blurCovers: stored });
     } catch {
       // 忽略错误，使用回退值
     }

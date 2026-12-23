@@ -34,6 +34,7 @@ export interface AppSettings {
   clipTimerStyle?: ClipTimerStyle;
   coverAspectRatio?: CoverAspectRatio;
   coverflowBackground?: CoverflowBackgroundStyle;
+  blurCovers?: boolean;
 }
 
 export interface StoredSettingsEntry {
