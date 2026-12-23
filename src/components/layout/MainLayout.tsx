@@ -97,7 +97,7 @@ export const MainLayout: React.FC = () => {
         )}
 
         {/* 主内容区域 */}
-        <main className="flex-1 h-full overflow-hidden relative flex flex-col">
+        <main id="app-main" className="flex-1 h-full overflow-hidden relative flex flex-col">
           {/* Coverflow 独立持久化缓存容器，切换页面时不销毁 WebGL 场景与纹理 */}
           {hasVisitedCoverflow && (
             <div

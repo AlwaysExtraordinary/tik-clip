@@ -207,7 +207,7 @@ export const CoverflowNavbar: React.FC<CoverflowNavbarProps> = memo(
                       {() => selectedActor || t('videos.allActors')}
                     </Autocomplete.Value>
                   </span>
-                  <Autocomplete.Indicator className="end-2 @3xl:end-2.5 size-3.5 @3xl:size-4 text-foreground-muted" />
+                  <Autocomplete.Indicator className="inset-e-2 @3xl:inset-e-2.5 size-3.5 @3xl:size-4 text-foreground-muted" />
                 </Autocomplete.Trigger>
 
                 <Autocomplete.Popover

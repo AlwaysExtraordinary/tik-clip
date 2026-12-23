@@ -24,6 +24,7 @@ import {
   ViewState,
 } from '@/components/coverflow/types';
 import { parseTagList } from '@/utils/common';
+import { navigateToVideoDetail } from '@/utils/videoTransition';
 import { getVideoMediaSource } from '@/services/fileSystem/index';
 
 interface CoverflowPageProps {
@@ -386,7 +387,10 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
           movie: targetMovie,
           onComplete: async () => {
             const mediaSource = await mediaSourcePromise;
-            navigate(`/videos/${videoId}`, {
+            navigateToVideoDetail({
+              navigate,
+              videoId,
+              source: 'coverflow',
               state: {
                 preloadedVideo: targetMovie.video,
                 preloadedSrc: mediaSource.file ? null : mediaSource.src || null,
@@ -398,8 +402,16 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
         return;
       }
 
-      // 降级直接跳转
-      navigate(`/videos/${videoId}`);
+      // 降级跳转（同样承接封面流交叉溶解过渡）
+      const fallbackMovie =
+        moviesRef.current.find((m) => m.id === videoId) ||
+        (currentMovie?.id === videoId ? currentMovie : null);
+      navigateToVideoDetail({
+        navigate,
+        videoId,
+        source: 'coverflow',
+        state: fallbackMovie ? { preloadedVideo: fallbackMovie.video } : undefined,
+      });
     },
     [
       isTransitioningToVideo,

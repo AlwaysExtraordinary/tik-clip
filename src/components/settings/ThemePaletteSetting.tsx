@@ -81,7 +81,7 @@ function PaletteSelectRow<T extends string>({
                           '--swatch-accent': palette.colors.accent,
                         } as React.CSSProperties
                       }
-                      className="size-4.5 shrink-0 rounded-full shadow-subtle [forced-color-adjust:none]"
+                      className="size-4.5 shrink-0 rounded-full shadow-subtle forced-color-adjust-none"
                     />
                     <span className="truncate">{label}</span>
                   </div>

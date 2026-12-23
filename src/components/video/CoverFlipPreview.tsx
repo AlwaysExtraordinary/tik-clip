@@ -44,8 +44,8 @@ interface CoverFlipPreviewProps {
   video?: Video | null;
   /** 卡片缩小回落完成后的回调 */
   onClosed: () => void;
-  /** 点击卡片背面播放视频按钮回调 */
-  onPlayVideo?: (video: Video) => void;
+  /** 点击卡片背面播放视频按钮回调（附带当前卡片 DOM 节点供过渡动画锚定） */
+  onPlayVideo?: (video: Video, sourceEl?: HTMLElement | null) => void;
   /** 点击卡片背面编辑详情按钮回调 */
   onEditVideo?: (video: Video) => void;
   /** 点击卡片背面在文件夹中显示按钮回调 */
@@ -224,7 +224,9 @@ function toRectBox(rect: DOMRect): RectBox {
 // 判断事件目标是否落在交互控件上（点击此类元素时不触发卡片翻转）
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  return Boolean(target.closest('button, a, input, textarea, [role="button"], [data-no-flip="true"]'));
+  return Boolean(
+    target.closest('button, a, input, textarea, [role="button"], [data-no-flip="true"]')
+  );
 }
 
 /**
@@ -982,14 +984,12 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
         }
         pressedOutsideRef.current = false;
       }}
-      className={cn(
-        'fixed inset-0 select-none overscroll-contain',
-        isSuspended ? 'z-40' : 'z-100'
-      )}
+      className={cn('fixed inset-0 select-none overscroll-contain', isSuspended ? 'z-40' : 'z-100')}
     >
       {/* 柔和磨砂背景遮罩（随展开进度同步淡入淡出） */}
       <div
         ref={backdropRef}
+        data-vt-backdrop="true"
         aria-hidden="true"
         className="absolute inset-0 bg-black/55 dark:bg-black/65 backdrop-blur-md"
         style={{ opacity: 0 }}
@@ -1262,7 +1262,11 @@ export const CoverFlipPreview: React.FC<CoverFlipPreviewProps> = ({
                   palette={cardBackPalette}
                   onFlipBack={toggleFlip}
                   onClose={requestClose}
-                  onPlay={onPlayVideo}
+                  onPlay={
+                    onPlayVideo
+                      ? (targetVideo) => onPlayVideo(targetVideo, cardRef.current)
+                      : undefined
+                  }
                   onEdit={onEditVideo}
                   onReveal={onRevealVideo}
                   closeBtnRef={backCloseBtnRef}
