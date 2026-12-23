@@ -53,8 +53,8 @@
     "tabPlayback": "プレーヤー",
     "tabCoverflow": "カバーフロー",
     "tabAbout": "情報",
-    "clipsRandomMode": "クリップランダム再生モード",
-    "clipsRandomModeDesc": "オンにすると、作成済みクリップではなく動画ライブラリからランダムに動画と再生位置を選んで再生します",
+    "clipsRandomMode": "クリップランダム位置モード",
+    "clipsRandomModeDesc": "既存の動画からランダムな再生位置でクリップを再生します",
     "clipTimerStyle": "タイマースタイル",
     "clipTimerStyleDesc": "クリップカウントダウンタイマーの表示スタイルを選択します",
     "clipTimerStyleCapsule": "カプセル型",
@@ -140,6 +140,7 @@
   "clipsFeed": {
     "title": "クリップフィード",
     "randomFeed": "ランダム再生",
+    "randomProgress": "ランダム位置",
     "selectTag": "タグを選択",
     "selectCategory": "カテゴリーを選択",
     "selectActor": "出演者を選択",

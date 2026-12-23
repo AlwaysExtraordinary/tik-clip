@@ -14,7 +14,7 @@ import { useClipsFeedStore, ClipsFeedMode } from '@/stores/clipsFeedStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { FilterSelect } from '@/components/general/FilterSelect';
-import { CloseButton } from '@heroui/react';
+import { Chip, CloseButton } from '@heroui/react';
 import { Icon } from '@iconify/react';
 
 /**
@@ -304,7 +304,8 @@ export const ClipsPage: React.FC = () => {
       if (
         prevState.allItems.length === 0 ||
         prevState.feedMode !== currentFeedMode ||
-        (prevHasPendingClip && !prevState.allItems.some((it) => it.clip.id === prevState.pendingClipId))
+        (prevHasPendingClip &&
+          !prevState.allItems.some((it) => it.clip.id === prevState.pendingClipId))
       ) {
         setIsLoading(true);
       }
@@ -821,6 +822,16 @@ export const ClipsPage: React.FC = () => {
           >
             {currentShuffleItem?.video.name || t('clipsFeed.title')}
           </span>
+          {clipsRandomVideoMode && (
+            <Chip
+              size="sm"
+              color="default"
+              variant="soft"
+              className="h-5 px-2 text-[11px] shrink-0"
+            >
+              {t('clipsFeed.randomProgress')}
+            </Chip>
+          )}
           {currentShuffleItem && <ClipTagList tags={currentShuffleItem.clip.tags} />}
         </div>
 
