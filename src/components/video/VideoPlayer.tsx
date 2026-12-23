@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import { VideoControls } from '@/components/video/VideoControls';
+import { VideoAmbientBackdrop } from '@/components/video/VideoAmbientBackdrop';
 import { releaseThumbnailVideoByUrl } from '@/services/progressThumbnailCache';
 import { ClipProgress } from '@/components/clip/ClipProgress';
 import { usePlayerStore, VideoFitMode } from '@/stores/playerStore';
@@ -205,10 +206,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   } = usePlayerStore();
 
   const showThumbnailPreview = useSettingsStore((state) => state.showThumbnailPreview);
+  const autoFillVideoEdges = useSettingsStore((state) => state.autoFillVideoEdges);
   const clipTimerStyle = useSettingsStore((state) => state.clipTimerStyle);
 
   const activeFitMode = fitModeProp ?? detailFitMode;
   const handleToggleFitMode = onToggleFitMode ?? toggleDetailFitMode;
+  const isAmbientEdgeFillEnabled = autoFillVideoEdges && activeFitMode === 'contain' && Boolean(videoUrl);
 
   const activeShowCountdown = showCountdownProp ?? storeShowCountdown;
   const handleToggleCountdown = onToggleCountdown ?? storeToggleShowCountdown;
@@ -1116,10 +1119,21 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onClick={handleVideoClick}
         onMouseDown={handleVideoMouseDown}
       >
+        {isAmbientEdgeFillEnabled && (
+          <VideoAmbientBackdrop
+            videoRef={videoRef}
+            containerRef={containerRef}
+            videoUrl={videoUrl}
+            isPlaying={isPlaying}
+            isPreloading={isPreloading}
+            isExiting={isExiting}
+          />
+        )}
         {videoUrl ? (
           <video
             ref={videoRef}
             src={videoUrl}
+            crossOrigin="anonymous"
             preload={effectivePreload}
             onLoadedMetadata={handleLoadedMetadata}
             onLoadedData={handleFirstFrameReady}
@@ -1149,9 +1163,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   : undefined,
             }}
             className={cn(
-              'h-full w-full',
+              'relative z-[1] h-full w-full',
               activeFitMode === 'cover' && isCtrlPressed && 'cursor-move',
-              activeFitMode === 'contain' && 'bg-surface'
+              activeFitMode === 'contain' && !isAmbientEdgeFillEnabled && 'bg-surface'
             )}
           />
         ) : !isTransitionCoverMounted ? (

@@ -61,7 +61,7 @@
     "clipTimerStyleCapsule": "Capsule",
     "clipTimerStyleRing": "Ring",
     "thumbnailPreview": "Progress Bar Thumbnails",
-    "thumbnailPreviewDesc": "Show thumbnail preview when hovering the progress bar",
+    "autoFillVideoEdges": "Auto-fill Video Edges",
     "singlePageCover": "Display Front Cover in Library",
     "singlePageCoverDesc": "Show only the front single-page cover, full cover by default",
     "coverflowPreview": "Coverflow Preview",
