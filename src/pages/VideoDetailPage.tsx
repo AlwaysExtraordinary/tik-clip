@@ -20,6 +20,7 @@ import { ClipPanel } from '@/components/clip/ClipPanel';
 import { EmptyState } from '@/components/video/EmptyState';
 import { usePlayerStore } from '@/stores/playerStore';
 import { cn } from '@/utils/cn';
+import { navigateBackToVideos, VideoDetailLocationState } from '@/utils/videoTransition';
 import { Button } from '@heroui/react';
 
 export const VideoDetailPage: React.FC = () => {
@@ -27,18 +28,16 @@ export const VideoDetailPage: React.FC = () => {
   const { videoId } = useParams<{ videoId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const locationState = location.state as
-    | {
-        initialTime?: number;
-        preloadedVideo?: Video;
-        preloadedSrc?: string;
-        preloadedFile?: File;
-      }
-    | undefined;
+  const locationState = location.state as VideoDetailLocationState | undefined;
   const initialTime = locationState?.initialTime;
   const preloadedVideo = locationState?.preloadedVideo;
   const preloadedSrc = locationState?.preloadedSrc;
   const preloadedFile = locationState?.preloadedFile;
+  const transitionSource = locationState?.transitionSource;
+  const useFallbackEntrance = Boolean(locationState?.useFallbackEntrance && transitionSource);
+  const headingRef = useRef<HTMLSpanElement>(null);
+  const playerContainerRef = useRef<HTMLDivElement>(null);
+  const [isFallbackAnimating, setIsFallbackAnimating] = useState<boolean>(useFallbackEntrance);
 
   const { directoryRef, directoryHandle, isHandleRestoring, hasDirectoryPermission } =
     useDirectory();
@@ -93,6 +92,25 @@ export const VideoDetailPage: React.FC = () => {
     currentVideoTimeRef.current = initialTime ?? 0;
   }, [initialTime]);
 
+  // 降级入场动画结束后移除一次性动画类名，避免后续开关片段面板或切换全屏时重放
+  useEffect(() => {
+    if (!useFallbackEntrance) {
+      setIsFallbackAnimating(false);
+      return;
+    }
+    setIsFallbackAnimating(true);
+    const timer = setTimeout(() => {
+      setIsFallbackAnimating(false);
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [useFallbackEntrance, videoId]);
+
+  // 降级入场或无过渡切换时在视图就绪后引导焦点至标题节点（原生 View Transition 由结束回调统一处理）
+  useEffect(() => {
+    if (!useFallbackEntrance || isLoading || !video) return;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [useFallbackEntrance, isLoading, video]);
+
   // 更新当前视频时间引用（不触发页面重渲染）
   const handleCurrentTimeChange = useCallback((time: number) => {
     currentVideoTimeRef.current = time;
@@ -138,7 +156,15 @@ export const VideoDetailPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [videoId, preloadedVideo, preloadedSrc, preloadedFile, activeDirectory, hasDirectoryPermission, t]);
+  }, [
+    videoId,
+    preloadedVideo,
+    preloadedSrc,
+    preloadedFile,
+    activeDirectory,
+    hasDirectoryPermission,
+    t,
+  ]);
 
   useEffect(() => {
     loadVideoData();
@@ -207,14 +233,25 @@ export const VideoDetailPage: React.FC = () => {
     }
   };
 
-  //返回上一级界面，若无历史记录则回退到视频列表
+  // 返回上一级界面：从视频库进入时执行反向卡片缩回过渡，其它来源直接返回
   const handleBack = useCallback(() => {
-    if (window.history.state && window.history.state.idx > 0) {
+    const hasHistoryBack = Boolean(window.history.state && window.history.state.idx > 0);
+    if (transitionSource === 'videos' && video?.id) {
+      navigateBackToVideos({
+        navigate,
+        videoId: video.id,
+        playerElement: playerContainerRef.current,
+        hasHistoryBack,
+      });
+      return;
+    }
+
+    if (hasHistoryBack) {
       navigate(-1);
     } else {
       navigate('/videos');
     }
-  }, [navigate]);
+  }, [navigate, transitionSource, video]);
 
   if (isHandleRestoring || isLoading) {
     return <EmptyState type="loading" />;
@@ -271,7 +308,13 @@ export const VideoDetailPage: React.FC = () => {
       )}
 
       {/* 顶部返回导航栏 */}
-      <div className="flex items-center justify-between pb-3 select-none">
+      <div
+        data-vt-header={transitionSource ? 'true' : undefined}
+        className={cn(
+          'flex items-center justify-between pb-3 select-none',
+          isFallbackAnimating && 'video-detail-header-enter'
+        )}
+      >
         <div className="flex items-center gap-2.5 truncate">
           <Button
             isIconOnly
@@ -283,7 +326,13 @@ export const VideoDetailPage: React.FC = () => {
           >
             <Icon icon="lucide:arrow-left" className="size-4" />
           </Button>
-          <span className="text-md text-foreground truncate font-semibold" title={video.name}>
+          <span
+            ref={headingRef}
+            tabIndex={-1}
+            data-video-detail-heading="true"
+            className="text-md text-foreground truncate font-semibold outline-none"
+            title={video.name}
+          >
             {video.name}
           </span>
           {/* 片段数量 */}
@@ -303,7 +352,18 @@ export const VideoDetailPage: React.FC = () => {
         )}
       >
         {/* 视频播放器容器 */}
-        <div className="flex h-full min-w-0 flex-1">
+        <div
+          ref={playerContainerRef}
+          data-vt-hero={transitionSource === 'videos' ? 'true' : undefined}
+          data-vt-player={transitionSource === 'coverflow' ? 'true' : undefined}
+          className={cn(
+            'flex h-full min-w-0 flex-1',
+            isFallbackAnimating && transitionSource === 'videos' && 'video-detail-enter-videos',
+            isFallbackAnimating &&
+              transitionSource === 'coverflow' &&
+              'video-detail-enter-coverflow'
+          )}
+        >
           <VideoPlayer
             file={videoFile}
             src={videoSrc}
@@ -315,6 +375,7 @@ export const VideoDetailPage: React.FC = () => {
             hasNext={false}
             fitMode={detailFitMode}
             onToggleFitMode={toggleDetailFitMode}
+            transitionCoverBlob={transitionSource === 'videos' ? (video.thumbnail ?? null) : null}
             onRevealInExplorer={
               isTauri() && activeDirectory?.path
                 ? () => {
@@ -332,6 +393,7 @@ export const VideoDetailPage: React.FC = () => {
         {/* 右侧片段面板 */}
         {shouldRenderClipPanel && (
           <div
+            data-vt-panel={transitionSource && isClipPanelExpanded ? 'true' : undefined}
             className={cn(
               'h-full shrink-0 transition-all duration-300 ease-in-out',
               // 移动端样式：从右侧悬浮滑出
@@ -342,7 +404,8 @@ export const VideoDetailPage: React.FC = () => {
               '@3xl:static @3xl:inset-auto @3xl:z-auto @3xl:max-w-none @3xl:p-0',
               isClipPanelExpanded
                 ? 'translate-x-0 opacity-100 @3xl:w-88'
-                : 'pointer-events-none translate-x-full opacity-0 overflow-hidden @3xl:w-0 @3xl:translate-x-[calc(100%+3rem)]'
+                : 'pointer-events-none translate-x-full opacity-0 overflow-hidden @3xl:w-0 @3xl:translate-x-[calc(100%+3rem)]',
+              isFallbackAnimating && isClipPanelExpanded && 'video-detail-panel-enter'
             )}
           >
             <div className="h-full w-full @3xl:w-88">

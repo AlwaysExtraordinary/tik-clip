@@ -14,3 +14,351 @@
     animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
   }
 }
+
+/* ==========================================================================
+   视频详情页过渡动画（View Transitions API + CSS 分层降级入场）
+   ========================================================================== */
+
+/* 仅在激活视频跳转过渡期间绑定命名图层，避免常驻产生层叠上下文副作用 */
+html[data-video-transition] #app-titlebar[data-visible='true'] {
+  view-transition-name: app-titlebar;
+}
+
+html[data-video-transition] #app-sidebar[data-sidebar-pinned='true'] {
+  view-transition-name: app-sidebar;
+}
+
+html[data-video-transition] #app-main {
+  view-transition-name: app-main;
+}
+
+html[data-video-transition='videos'] [data-vt-hero='true'],
+html[data-video-transition='videos-back'] [data-vt-hero='true'] {
+  view-transition-name: video-hero;
+}
+
+html[data-video-transition='videos'] [data-vt-backdrop='true'] {
+  view-transition-name: video-cover-backdrop;
+}
+
+html[data-video-transition='coverflow'] [data-vt-player='true'] {
+  view-transition-name: video-detail-player;
+}
+
+html[data-video-transition] [data-vt-header='true'] {
+  view-transition-name: video-detail-header;
+}
+
+html[data-video-transition] [data-vt-panel='true'] {
+  view-transition-name: video-detail-panel;
+}
+
+/* 保持全局根容器、标题栏与固定侧边栏纹丝不动 */
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-group(app-titlebar),
+::view-transition-old(app-titlebar),
+::view-transition-new(app-titlebar),
+::view-transition-group(app-sidebar),
+::view-transition-old(app-sidebar),
+::view-transition-new(app-sidebar) {
+  animation: none;
+}
+
+::view-transition-group(app-titlebar) {
+  z-index: 40;
+}
+
+::view-transition-group(app-sidebar) {
+  z-index: 25;
+}
+
+::view-transition-group(app-main) {
+  z-index: 10;
+  overflow: clip;
+}
+
+/* 视频库 -> 播放页：共享元素卡片平滑展开变形 */
+::view-transition-group(video-cover-backdrop) {
+  z-index: 28;
+  animation: none;
+}
+
+::view-transition-old(video-cover-backdrop) {
+  animation: vt-fade-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+::view-transition-group(video-hero) {
+  z-index: 30;
+  animation-duration: 360ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-image-pair(video-hero) {
+  isolation: auto;
+  overflow: clip;
+  border-radius: 1.5rem;
+  animation: vt-hero-radius 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+::view-transition-old(video-hero),
+::view-transition-new(video-hero) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+::view-transition-old(video-hero) {
+  animation: vt-fade-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+::view-transition-new(video-hero) {
+  animation: vt-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+html[data-video-transition='videos']::view-transition-old(app-main) {
+  animation: vt-library-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+html[data-video-transition='videos']::view-transition-new(app-main) {
+  animation: vt-fade-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 播放页 -> 视频库：共享元素播放器反向缩回原网格卡片 */
+html[data-video-transition='videos-back']::view-transition-group(video-hero) {
+  animation-duration: 340ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-video-transition='videos-back']::view-transition-image-pair(video-hero) {
+  border-radius: var(--vt-hero-end-radius, 0.5rem);
+  animation: vt-hero-radius-back 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-video-transition='videos-back']::view-transition-old(video-hero) {
+  animation: vt-fade-out 210ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+html[data-video-transition='videos-back']::view-transition-new(video-hero) {
+  animation: vt-fade-in 240ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+html[data-video-transition='videos-back']::view-transition-old(app-main) {
+  animation: vt-fade-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+html[data-video-transition='videos-back']::view-transition-new(app-main) {
+  animation: vt-library-return-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) 30ms both;
+}
+
+html[data-video-transition='videos-back']::view-transition-old(video-detail-header) {
+  animation: vt-header-exit 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+html[data-video-transition='videos-back']::view-transition-old(video-detail-panel) {
+  animation: vt-panel-exit 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* 封面流 -> 播放页：镜头穿透交叉溶解（衔接 3D 光盘飞向镜头动势） */
+html[data-video-transition='coverflow']::view-transition-old(app-main) {
+  animation: vt-coverflow-exit 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-video-transition='coverflow']::view-transition-new(app-main) {
+  animation: vt-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+::view-transition-group(video-detail-player) {
+  z-index: 20;
+  animation: none;
+}
+
+::view-transition-new(video-detail-player) {
+  animation: vt-player-coverflow-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 详情页顶栏与右侧片段面板错峰落位 */
+::view-transition-group(video-detail-header),
+::view-transition-group(video-detail-panel) {
+  z-index: 20;
+  animation: none;
+}
+
+::view-transition-new(video-detail-header) {
+  animation: vt-header-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
+::view-transition-new(video-detail-panel) {
+  animation: vt-panel-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) 85ms both;
+}
+
+@keyframes vt-hero-radius {
+  from {
+    border-radius: var(--vt-hero-start-radius, 0.5rem);
+  }
+  to {
+    border-radius: 1.5rem;
+  }
+}
+
+@keyframes vt-hero-radius-back {
+  from {
+    border-radius: 1.5rem;
+  }
+  to {
+    border-radius: var(--vt-hero-end-radius, 0.5rem);
+  }
+}
+
+@keyframes vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vt-library-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes vt-library-return-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes vt-coverflow-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes vt-player-coverflow-enter {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes vt-player-library-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes vt-header-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vt-header-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes vt-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes vt-panel-exit {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+/* 降级方案：不支持 View Transitions API 时的 CSS 分层入场（使用 backwards 避免动画后残留 transform 影响全屏 fixed 定位） */
+.video-detail-enter-videos {
+  animation: vt-player-library-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.video-detail-enter-coverflow {
+  animation: vt-player-coverflow-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.video-detail-header-enter {
+  animation: vt-header-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) 50ms backwards;
+}
+
+.video-detail-panel-enter {
+  animation: vt-panel-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+}
+
+/* 尊重系统级减少动态效果偏好 */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-image-pair(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  .video-detail-enter-videos,
+  .video-detail-enter-coverflow,
+  .video-detail-header-enter,
+  .video-detail-panel-enter {
+    animation: none !important;
+  }
+}

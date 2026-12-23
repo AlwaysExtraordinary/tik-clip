@@ -57,6 +57,7 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       id="app-sidebar"
+      data-sidebar-pinned={!isMobile && isOpen ? 'true' : undefined}
       inert={!isOpen}
       className={cn(
         'flex flex-col justify-between items-center select-none bg-background transition-[translate,width,opacity,padding,border-width,box-shadow] duration-300 ease-in-out',

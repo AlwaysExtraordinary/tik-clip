@@ -61,6 +61,8 @@ interface VideoPlayerProps {
   onRevealInExplorer?: () => void;
   /** 跳转到视频详情页编辑当前片段（仅片段流页面可用） */
   onGoToVideoDetail?: (currentTime?: number) => void;
+  /** 路由过渡期间首帧未解码前展示的封面底图（仅视频库/封面流跳转传入，首帧就绪后自动淡出卸载） */
+  transitionCoverBlob?: Blob | null;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -90,6 +92,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   onToggleFullscreen: onToggleFullscreenProp,
   onRevealInExplorer,
   onGoToVideoDetail,
+  transitionCoverBlob = null,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -98,6 +101,50 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [videoUrl, setVideoUrl] = useState<string | null>(() => src ?? null);
   // 标记首次元数据加载与起始时间定位是否已完成（用于避免片段模式从 0 字节处浪费预读）
   const [isInitialSeekDone, setIsInitialSeekDone] = useState(false);
+
+  // 过渡封面底图状态：在视频首帧解码完成前平滑承接画面，解码完成后淡出并卸载 DOM
+  const [transitionCoverUrl, setTransitionCoverUrl] = useState<string | null>(null);
+  const [isFirstFrameReady, setIsFirstFrameReady] = useState(false);
+  const [isTransitionCoverMounted, setIsTransitionCoverMounted] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!transitionCoverBlob) {
+      setTransitionCoverUrl(null);
+      setIsTransitionCoverMounted(false);
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(transitionCoverBlob);
+    setTransitionCoverUrl(objectUrl);
+    setIsFirstFrameReady(false);
+    setIsTransitionCoverMounted(true);
+
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [transitionCoverBlob]);
+
+  // 首帧解码后等待淡出过渡完成再卸载封面层，释放模糊图层与位图资源
+  useEffect(() => {
+    if (!isTransitionCoverMounted || !isFirstFrameReady) return;
+    const timer = setTimeout(() => {
+      setIsTransitionCoverMounted(false);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [isTransitionCoverMounted, isFirstFrameReady]);
+
+  // 标记视频首帧已解码就绪（供封面底图淡出）
+  const handleFirstFrameReady = useCallback(() => {
+    setIsFirstFrameReady(true);
+  }, []);
+
+  // 若视频源同步命中缓存且已具备首帧数据，立即放行淡出封面底图
+  useEffect(() => {
+    if (!isTransitionCoverMounted || !videoUrl) return;
+    if (videoRef.current && videoRef.current.readyState >= 2) {
+      setIsFirstFrameReady(true);
+    }
+  }, [isTransitionCoverMounted, videoUrl]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   // 播放状态与生命周期同步引用（用于取消在途 play Promise 及防止自动播放覆盖用户暂停）
@@ -1075,6 +1122,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             src={videoUrl}
             preload={effectivePreload}
             onLoadedMetadata={handleLoadedMetadata}
+            onLoadedData={handleFirstFrameReady}
+            onCanPlay={handleFirstFrameReady}
+            onPlaying={handleFirstFrameReady}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleVideoEnded}
             onPlay={() => {
@@ -1087,6 +1137,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }}
             onPause={() => setIsPlaying(false)}
             onError={(e) => {
+              handleFirstFrameReady();
               console.error('Video element playback error:', e.currentTarget.error, videoUrl);
             }}
             playsInline
@@ -1103,10 +1154,29 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               activeFitMode === 'contain' && 'bg-surface'
             )}
           />
-        ) : (
+        ) : !isTransitionCoverMounted ? (
           <div className="text-foreground-muted flex flex-col items-center justify-center gap-2">
             <Icon icon="lucide:video" className="size-12 opacity-30" />
             <p className="text-xs font-medium">{t('player.loading')}</p>
+          </div>
+        ) : null}
+
+        {/* 路由过渡首帧封面底图（轻微暗化与模糊，视频首帧解码完成瞬间柔和淡出，避免黑屏闪烁） */}
+        {isTransitionCoverMounted && transitionCoverUrl && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              'bg-surface pointer-events-none absolute inset-0 z-10 overflow-hidden transition-opacity duration-300 ease-out motion-reduce:duration-0',
+              isFirstFrameReady ? 'opacity-0' : 'opacity-100'
+            )}
+          >
+            <img
+              src={transitionCoverUrl}
+              alt=""
+              data-vt-cover-img="true"
+              className="h-full w-full scale-105 object-cover object-center blur-sm brightness-75"
+            />
+            <div className="absolute inset-0 bg-black/20" />
           </div>
         )}
       </div>

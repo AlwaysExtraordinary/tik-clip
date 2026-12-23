@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
@@ -15,16 +15,36 @@ import { ConfirmModal } from '@/components/general/ConfirmModal';
 import { VideoDetailsModal } from '@/components/video/VideoDetailsModal';
 import { cn } from '@/utils/cn';
 import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
+import { navigateToVideoDetail, notifyVideosPageReturnReady } from '@/utils/videoTransition';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useVideosPageStore } from '@/stores/videosPageStore';
 
 export const VideosPage: React.FC = () => {
   const { t } = useTranslation();
   const { showSinglePageCover, coverAspectRatio } = useSettingsStore();
+  const {
+    cachedVideos,
+    cachedDirectoryKey,
+    hasLoadedOnce,
+    selectedCategory,
+    selectedActor,
+    sortBy,
+    searchQuery,
+    scrollTop: savedScrollTop,
+    returningVideoId,
+    setCachedVideos,
+    updateCachedVideo,
+    removeCachedVideo,
+    setSelectedCategory,
+    setSelectedActor,
+    setSortBy,
+    setSearchQuery,
+    setScrollTop,
+  } = useVideosPageStore();
+
   const coverMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
   const isPortraitGrid =
     (showSinglePageCover ? coverMetrics.singleAspectRatio : coverMetrics.fullAspectRatio) < 1;
-  const [videos, setVideos] = useState<Video[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   const navigate = useNavigate();
 
   const { directoryRef, directoryHandle, isScanning, isHandleRestoring, hasDirectoryPermission } =
@@ -35,6 +55,15 @@ export const VideosPage: React.FC = () => {
       (directoryHandle ? { name: directoryHandle.name, handle: directoryHandle } : null),
     [directoryRef, directoryHandle]
   );
+  const directoryKey = activeDirectory ? activeDirectory.path || activeDirectory.name : null;
+  const hasValidCache = hasLoadedOnce && cachedDirectoryKey === directoryKey;
+
+  const [videos, setVideos] = useState<Video[]>(() => (hasValidCache ? cachedVideos : []));
+  const [isLoading, setIsLoading] = useState<boolean>(() => !hasValidCache);
+  const [eagerVisibleIds, setEagerVisibleIds] = useState<Set<string> | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const lastScrollTopRef = useRef<number>(savedScrollTop);
+  const hasRestoredScrollRef = useRef<boolean>(false);
 
   // 封面 3D 翻转预览状态
   const [coverFlipSource, setCoverFlipSource] = useState<CoverFlipSource | null>(null);
@@ -46,30 +75,11 @@ export const VideosPage: React.FC = () => {
   // 详细信息弹窗状态
   const [detailsModalVideo, setDetailsModalVideo] = useState<Video | null>(null);
 
-  // 页面独立筛选状态（不与 Clips 页面同步）
-  const [selectedCategory, setSelectedCategoryState] = useState<string | null>(null);
-  const [selectedActor, setSelectedActorState] = useState<string | null>(null);
-
-  // 排序方式状态：默认为按名称排序 ('name')
-  const [sortBy, setSortBy] = useState<'name' | 'clipsCount'>('name');
-
-  // 搜索关键字（支持按名称、演员、类别搜索过滤）
-  const [searchQuery, setSearchQuery] = useState<string>('');
-
-  // 统一归一化为 null（当选择 'all' 或空时）
-  const setSelectedCategory = useCallback((cat: string | null) => {
-    setSelectedCategoryState(!cat || cat === 'all' ? null : cat);
-  }, []);
-
-  const setSelectedActor = useCallback((act: string | null) => {
-    setSelectedActorState(!act || act === 'all' ? null : act);
-  }, []);
-
   // 清除筛选条件（重置类别与演员筛选，保留搜索词与排序方式）
   const clearFilters = useCallback(() => {
-    setSelectedCategoryState(null);
-    setSelectedActorState(null);
-  }, []);
+    setSelectedCategory(null);
+    setSelectedActor(null);
+  }, [setSelectedCategory, setSelectedActor]);
 
   // 是否存在生效中的筛选条件
   const hasActiveFilters = Boolean(
@@ -78,10 +88,10 @@ export const VideosPage: React.FC = () => {
 
   // 重置筛选与搜索条件
   const resetFilters = useCallback(() => {
-    setSelectedCategoryState(null);
-    setSelectedActorState(null);
+    setSelectedCategory(null);
+    setSelectedActor(null);
     setSearchQuery('');
-  }, []);
+  }, [setSelectedCategory, setSelectedActor, setSearchQuery]);
 
   // 检查视频库中是否有任何类别或演员（用于保持选择器结构稳定）
   const hasAnyCategory = useMemo(() => {
@@ -205,16 +215,19 @@ export const VideosPage: React.FC = () => {
     },
   ];
 
-  // 加载视频列表
+  // 加载视频列表（若已有同目录缓存则后台静默刷新，避免返回时闪烁 Loading）
   useEffect(() => {
     let active = true;
 
     async function loadVideos() {
-      setIsLoading(true);
+      if (!hasValidCache) {
+        setIsLoading(true);
+      }
       try {
         const list = await getAllVideos();
         if (active) {
           setVideos(list);
+          setCachedVideos(list, directoryKey);
         }
       } catch (err) {
         console.error('Failed to load videos:', err);
@@ -232,7 +245,71 @@ export const VideosPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [isScanning]);
+  }, [isScanning, directoryKey, hasValidCache, setCachedVideos]);
+
+  // 组件卸载时保存当前滚动位置，确保切换导航后再返回可恢复现场
+  useEffect(() => {
+    return () => {
+      setScrollTop(lastScrollTopRef.current);
+    };
+  }, [setScrollTop]);
+
+  // 挂载后同步恢复上次滚动位置；若处于从播放页反向缩回过渡，则探测视口内可见卡片并提前创建缩略图 URL
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) {
+      if (returningVideoId) {
+        notifyVideosPageReturnReady();
+      }
+      return;
+    }
+
+    if (!hasRestoredScrollRef.current) {
+      hasRestoredScrollRef.current = true;
+      if (savedScrollTop > 0) {
+        container.scrollTop = savedScrollTop;
+        lastScrollTopRef.current = savedScrollTop;
+      }
+    }
+
+    if (!returningVideoId) {
+      return;
+    }
+
+    const escapedId =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(returningVideoId)
+        : returningVideoId.replace(/["\\]/g, '\\$&');
+    const targetCard = container.querySelector<HTMLElement>(`[data-video-card-id="${escapedId}"]`);
+    if (targetCard) {
+      const rect = targetCard.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) {
+        targetCard.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        lastScrollTopRef.current = container.scrollTop;
+      }
+    }
+
+    const visibleIds = new Set<string>([returningVideoId]);
+    const margin = 120;
+    container.querySelectorAll<HTMLElement>('[data-video-card-id]').forEach((el) => {
+      const id = el.dataset.videoCardId;
+      if (!id) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom >= -margin && rect.top <= window.innerHeight + margin) {
+        visibleIds.add(id);
+      }
+    });
+
+    setEagerVisibleIds(visibleIds);
+  }, [returningVideoId, savedScrollTop, isLoading, videos.length]);
+
+  // 等待本帧所有提前加载的缩略图将 <img> 提交到 DOM 后，再通知 View Transition 开始解码与截帧
+  useLayoutEffect(() => {
+    if (!returningVideoId || !eagerVisibleIds) return;
+    queueMicrotask(() => {
+      notifyVideosPageReturnReady();
+    });
+  }, [returningVideoId, eagerVisibleIds]);
 
   /**
    * 打开视频封面 3D 翻转放大预览
@@ -272,13 +349,51 @@ export const VideosPage: React.FC = () => {
     [activeDirectory]
   );
 
-  // 从封面翻转卡片背面直接跳转至视频详情播放页
-  const handlePlayFromCoverPreview = useCallback(
-    (targetVideo: Video) => {
-      setCoverFlipSource(null);
-      navigate(`/videos/${targetVideo.id}`);
+  /**
+   * 从视频库卡片跳转至视频详情播放页（携带预加载元数据与共享元素过渡）
+   * @param targetVideo 目标视频
+   * @param sourceEl 源封面卡片 DOM 节点
+   */
+  const handleOpenVideo = useCallback(
+    (targetVideo: Video, sourceEl?: HTMLElement | null) => {
+      const currentTop = scrollContainerRef.current?.scrollTop ?? lastScrollTopRef.current;
+      lastScrollTopRef.current = currentTop;
+      setScrollTop(currentTop);
+      navigateToVideoDetail({
+        navigate,
+        videoId: targetVideo.id,
+        source: 'videos',
+        sourceElement: sourceEl,
+        state: {
+          preloadedVideo: targetVideo,
+        },
+      });
     },
-    [navigate]
+    [navigate, setScrollTop]
+  );
+
+  /**
+   * 从封面翻转卡片背面直接跳转至视频详情播放页
+   * @param targetVideo 目标视频
+   * @param sourceEl 当前放大卡片 DOM 节点
+   */
+  const handlePlayFromCoverPreview = useCallback(
+    (targetVideo: Video, sourceEl?: HTMLElement | null) => {
+      const currentTop = scrollContainerRef.current?.scrollTop ?? lastScrollTopRef.current;
+      lastScrollTopRef.current = currentTop;
+      setScrollTop(currentTop);
+      navigateToVideoDetail({
+        navigate,
+        videoId: targetVideo.id,
+        source: 'videos',
+        sourceElement: sourceEl,
+        beforeNavigate: () => setCoverFlipSource(null),
+        state: {
+          preloadedVideo: targetVideo,
+        },
+      });
+    },
+    [navigate, setScrollTop]
   );
 
   // 从封面翻转卡片背面打开视频详细信息编辑弹窗
@@ -288,8 +403,9 @@ export const VideosPage: React.FC = () => {
 
   // 隐藏视频
   const handleDeleteVideo = async (video: Video) => {
-    // 从列表中隐藏/删除
+    // 从列表与缓存中隐藏/删除
     setVideos((prev) => prev.filter((v) => v.id !== video.id));
+    removeCachedVideo(video.id);
 
     // 写入 data.json hidden: true
     if (activeDirectory) {
@@ -426,7 +542,13 @@ export const VideosPage: React.FC = () => {
       </div>
 
       {/* 可滚动网格容器 */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 md:pt-4 lg:p-8 lg:pt-4">
+      <div
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          lastScrollTopRef.current = e.currentTarget.scrollTop;
+        }}
+        className="flex-1 overflow-y-auto p-4 md:p-6 md:pt-4 lg:p-8 lg:pt-4"
+      >
         {filteredVideos.length === 0 ? (
           <EmptyState type="no-filter-results" onAction={resetFilters} className="bg-transparent" />
         ) : (
@@ -441,16 +563,19 @@ export const VideosPage: React.FC = () => {
             {filteredVideos.map((video) => (
               <div key={video.id} className="flex flex-col transition-transform duration-200 group">
                 {/* 缩略图容器 */}
-                <div onClick={() => navigate(`/videos/${video.id}`)}>
-                  <VideoThumbnail
-                    thumbnailBlob={video.thumbnail}
-                    alt={video.name}
-                    hasCover={video.hasCover}
-                    isPreviewing={coverFlipSource?.video.id === video.id}
-                    // 3D 卡片翻转放大查看封面
-                    onOpenCoverPreview={(payload) => handleOpenCoverPreview(video, payload)}
-                  />
-                </div>
+                <VideoThumbnail
+                  videoId={video.id}
+                  thumbnailBlob={video.thumbnail}
+                  alt={video.name}
+                  hasCover={video.hasCover}
+                  isPreviewing={coverFlipSource?.video.id === video.id}
+                  eagerLoad={
+                    returningVideoId === video.id || Boolean(eagerVisibleIds?.has(video.id))
+                  }
+                  onSelect={(sourceEl) => handleOpenVideo(video, sourceEl)}
+                  // 3D 卡片翻转放大查看封面
+                  onOpenCoverPreview={(payload) => handleOpenCoverPreview(video, payload)}
+                />
                 {/* 缩略图下方的视频信息 */}
                 <div className="mt-2.5 px-1 text-left">
                   <div className="flex items-center justify-between gap-2 h-7">
@@ -577,6 +702,7 @@ export const VideosPage: React.FC = () => {
         onClose={() => setDetailsModalVideo(null)}
         onSaved={(updatedVideo) => {
           setVideos((prev) => prev.map((v) => (v.id === updatedVideo.id ? updatedVideo : v)));
+          updateCachedVideo(updatedVideo);
         }}
       />
     </div>

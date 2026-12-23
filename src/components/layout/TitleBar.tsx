@@ -190,6 +190,8 @@ export const TitleBar: React.FC = () => {
 
   return (
     <header
+      id="app-titlebar"
+      data-visible={isDesktopFullscreen ? 'false' : 'true'}
       data-react-aria-top-layer="true"
       onMouseDown={handleMouseDown}
       onPointerDown={(e) => e.stopPropagation()}

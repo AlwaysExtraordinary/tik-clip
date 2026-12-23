@@ -1,9 +1,12 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/utils/cn';
 import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import { useSettingsStore } from '@/stores/settingsStore';
+
+// 按 Blob 引用弱缓存已探测到的封面自然尺寸，从播放页返回视频库时首帧即可精准判定单页裁剪方向
+const thumbnailNaturalSizeCache = new WeakMap<Blob, { width: number; height: number }>();
 
 export interface CoverPreviewTriggerPayload {
   /** 原网格封面卡片容器节点 */
@@ -25,34 +28,45 @@ export interface CoverPreviewTriggerPayload {
 }
 
 interface VideoThumbnailProps {
+  videoId?: string;
   thumbnailBlob?: Blob;
   alt: string;
   className?: string;
   hasCover?: boolean; // 是否拥有独立封面图片文件
   isPreviewing?: boolean; // 当前是否正处于 3D 翻转放大预览状态（原位置留白）
+  /** 是否跳过懒加载观察器并同步创建图片 URL（用于反向过渡返回首帧即刻就绪） */
+  eagerLoad?: boolean;
+  onSelect?: (sourceEl: HTMLElement) => void;
   onOpenCoverPreview?: (payload: CoverPreviewTriggerPayload) => void;
 }
 
 export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
+  videoId,
   thumbnailBlob,
   alt,
   className = '',
   hasCover = false,
   isPreviewing = false,
+  eagerLoad = false,
+  onSelect,
   onOpenCoverPreview,
 }) => {
   const { t } = useTranslation();
   const { showSinglePageCover, coverAspectRatio } = useSettingsStore();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [isVisible, setIsVisible] = useState(eagerLoad);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(() =>
+    thumbnailBlob ? (thumbnailNaturalSizeCache.get(thumbnailBlob) ?? null) : null
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
 
   const coverMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
+  const effectiveVisible = isVisible || eagerLoad;
 
-  // 懒加载观察器
+  // 懒加载观察器（eagerLoad 激活时跳过等待直接渲染）
   useEffect(() => {
+    if (effectiveVisible) return;
     const el = containerRef.current;
     if (!el) return;
 
@@ -68,14 +82,19 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [effectiveVisible]);
 
-  // 管理 Object URL 生命周期
-  useEffect(() => {
-    if (!isVisible || !thumbnailBlob) {
+  // 同步管理 Object URL 生命周期（使用 useLayoutEffect 确保返回过渡首帧在绘制前已就绪）
+  useLayoutEffect(() => {
+    if (!effectiveVisible || !thumbnailBlob) {
       setImageUrl(null);
       setNaturalSize(null);
       return;
+    }
+
+    const cachedSize = thumbnailNaturalSizeCache.get(thumbnailBlob);
+    if (cachedSize) {
+      setNaturalSize(cachedSize);
     }
 
     const url = URL.createObjectURL(thumbnailBlob);
@@ -84,7 +103,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [thumbnailBlob, isVisible]);
+  }, [thumbnailBlob, effectiveVisible]);
 
   // 依据自定义封面比例阈值动态判定原图是否为双页展开封套
   const isSpread =
@@ -127,7 +146,13 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   return (
     <div
       ref={containerRef}
+      data-video-card-id={videoId}
       aria-hidden={isPreviewing || undefined}
+      onClick={() => {
+        if (containerRef.current && onSelect) {
+          onSelect(containerRef.current);
+        }
+      }}
       style={{ aspectRatio: containerAspectRatio }}
       className={cn(
         `bg-surface border-border shadow-subtle group/cover hover:shadow-card relative flex w-full
@@ -144,15 +169,20 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
           ref={imgRef}
           src={imageUrl}
           alt={alt}
+          data-vt-eager-img={eagerLoad ? 'true' : undefined}
           className={cn(
             'h-full w-full object-cover transition-transform duration-300',
             isFrontCoverCropped ? 'object-right' : 'object-center'
           )}
-          loading="lazy"
+          loading={eagerLoad ? 'eager' : 'lazy'}
           onLoad={(e) => {
             const img = e.currentTarget;
             if (img.naturalWidth && img.naturalHeight) {
-              setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+              const size = { width: img.naturalWidth, height: img.naturalHeight };
+              if (thumbnailBlob) {
+                thumbnailNaturalSizeCache.set(thumbnailBlob, size);
+              }
+              setNaturalSize(size);
             }
           }}
         />
