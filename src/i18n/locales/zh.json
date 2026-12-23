@@ -27,6 +27,7 @@
     "themeSystem": "系统",
     "lightThemePalette": "浅色主题色",
     "darkThemePalette": "深色主题色",
+    "logoFollowTheme": "Logo 跟随主题色",
     "themeActiveBadge": "当前生效",
     "themes": {
       "light": {

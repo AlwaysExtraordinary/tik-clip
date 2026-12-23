@@ -16,6 +16,8 @@ import {
   setStoredLightTheme,
   getStoredDarkTheme,
   setStoredDarkTheme,
+  getStoredLogoFollowTheme,
+  setStoredLogoFollowTheme,
   getStoredLanguage,
   setStoredLanguage,
   getStoredStartupPage,
@@ -49,6 +51,7 @@ import i18n from '@/i18n';
 const STORAGE_KEY_THEME = 'tik_clip_theme';
 const STORAGE_KEY_LIGHT_THEME = 'tik_clip_light_theme';
 const STORAGE_KEY_DARK_THEME = 'tik_clip_dark_theme';
+const STORAGE_KEY_LOGO_FOLLOW_THEME = 'tik_clip_logo_follow_theme';
 const STORAGE_KEY_SIDEBAR_TAB_ORDER = 'tik_clip_sidebar_tab_order';
 const STORAGE_KEY_HIDDEN_SIDEBAR_TABS = 'tik_clip_hidden_sidebar_tabs';
 const STORAGE_KEY_CLIP_TIMER_STYLE = 'tik_clip_timer_style';
@@ -56,6 +59,7 @@ const STORAGE_KEY_COVER_ASPECT_RATIO = 'tik_clip_cover_aspect_ratio';
 let hasThemeMutated = false;
 let hasLightThemeMutated = false;
 let hasDarkThemeMutated = false;
+let hasLogoFollowThemeMutated = false;
 let hasSidebarTabOrderMutated = false;
 let hasHiddenSidebarTabsMutated = false;
 let hasCoverAspectRatioMutated = false;
@@ -97,6 +101,16 @@ const getInitialDarkTheme = (): DarkThemeId => {
     // 忽略存储错误
   }
   return DEFAULT_DARK_THEME;
+};
+
+// 从 localStorage 同步读取初始 Logo 跟随主题色开关状态，默认开启
+const getInitialLogoFollowTheme = (): boolean => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_LOGO_FOLLOW_THEME);
+    return saved !== null ? saved === 'true' : true;
+  } catch {
+    return true;
+  }
 };
 
 const getInitialThumbnailPreview = (): boolean => {
@@ -222,6 +236,7 @@ interface SettingsState {
   theme: ThemeMode;
   lightTheme: LightThemeId;
   darkTheme: DarkThemeId;
+  logoFollowTheme: boolean; //品牌 Logo 是否跟随主题色
   language: SupportedLanguage;
   startupPage: StartupPage;
   sidebarTabOrder: SidebarTabId[];
@@ -238,6 +253,7 @@ interface SettingsState {
   setTheme: (theme: ThemeMode) => void;
   setLightTheme: (themeId: LightThemeId) => void;
   setDarkTheme: (themeId: DarkThemeId) => void;
+  setLogoFollowTheme: (enabled: boolean) => void;
   setLanguage: (language: SupportedLanguage) => void;
   setStartupPage: (startupPage: StartupPage) => void;
   setSidebarTabOrder: (order: SidebarTabId[]) => void;
@@ -269,6 +285,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   theme: getInitialTheme(),
   lightTheme: getInitialLightTheme(),
   darkTheme: getInitialDarkTheme(),
+  logoFollowTheme: getInitialLogoFollowTheme(),
   language: 'zh',
   startupPage: initialStartupPage,
   sidebarTabOrder: initialSidebarTabOrder,
@@ -321,6 +338,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
     set({ darkTheme: normalized });
     setStoredDarkTheme(normalized).catch(console.error);
+  },
+  /**
+   * 设置品牌 Logo 是否跟随主题色并同步持久化至 localStorage 与 Dexie
+   * @param enabled 是否开启跟随主题色
+   */
+  setLogoFollowTheme: (enabled) => {
+    hasLogoFollowThemeMutated = true;
+    try {
+      localStorage.setItem(STORAGE_KEY_LOGO_FOLLOW_THEME, String(enabled));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ logoFollowTheme: enabled });
+    setStoredLogoFollowTheme(enabled).catch(console.error);
   },
   setLanguage: (language) => {
     set({ language });
@@ -538,12 +569,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   initTheme: async () => {
     try {
-      const [storedTheme, storedLightTheme, storedDarkTheme] = await Promise.all([
-        getStoredTheme(),
-        getStoredLightTheme(),
-        getStoredDarkTheme(),
-      ]);
-      const updates: Partial<Pick<SettingsState, 'theme' | 'lightTheme' | 'darkTheme'>> = {};
+      const [storedTheme, storedLightTheme, storedDarkTheme, storedLogoFollowTheme] =
+        await Promise.all([
+          getStoredTheme(),
+          getStoredLightTheme(),
+          getStoredDarkTheme(),
+          getStoredLogoFollowTheme(),
+        ]);
+      const updates: Partial<
+        Pick<SettingsState, 'theme' | 'lightTheme' | 'darkTheme' | 'logoFollowTheme'>
+      > = {};
       if (!hasThemeMutated) {
         updates.theme = storedTheme;
         try {
@@ -564,6 +599,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         updates.darkTheme = storedDarkTheme;
         try {
           localStorage.setItem(STORAGE_KEY_DARK_THEME, storedDarkTheme);
+        } catch {
+          // 忽略存储错误
+        }
+      }
+      if (storedLogoFollowTheme !== null && !hasLogoFollowThemeMutated) {
+        updates.logoFollowTheme = storedLogoFollowTheme;
+        try {
+          localStorage.setItem(STORAGE_KEY_LOGO_FOLLOW_THEME, String(storedLogoFollowTheme));
         } catch {
           // 忽略存储错误
         }

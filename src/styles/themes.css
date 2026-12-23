@@ -353,3 +353,32 @@
   --accent-hover: #ffffff;
   --accent-foreground: #09090b;
 }
+
+/* ==================== 品牌 Logo 跟随主题色 / 默认黑白模式控制 ==================== */
+:root {
+  --brand-logo-bg: var(--accent);
+  --brand-logo-fg: var(--accent-foreground);
+  --brand-logo-wordmark: var(--accent);
+}
+
+/* 跟随主题色开启时仅展示纯闪电图标，不显示双色叠色效果 */
+:root:not([data-logo-follow-theme='false']) [data-slot='logo-bolt-glitch'] {
+  display: none;
+}
+
+/* 关闭 Logo 跟随主题色：仅按浅色/深色呈现默认黑白品牌配色并保留叠色效果 */
+:root[data-logo-follow-theme='false'] {
+  --brand-logo-bg: #010101;
+  --brand-logo-fg: #ffffff;
+  --brand-logo-wordmark: #010101;
+}
+
+:root[data-logo-follow-theme='false'] [data-slot='logo-bolt-plain'] {
+  display: none;
+}
+
+:root.dark[data-logo-follow-theme='false'] {
+  --brand-logo-bg: #ffffff;
+  --brand-logo-fg: #010101;
+  --brand-logo-wordmark: #ffffff;
+}

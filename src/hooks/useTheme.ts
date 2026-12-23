@@ -66,11 +66,17 @@ export function useTheme() {
   const theme = useSettingsStore((state) => state.theme);
   const lightTheme = useSettingsStore((state) => state.lightTheme);
   const darkTheme = useSettingsStore((state) => state.darkTheme);
+  const logoFollowTheme = useSettingsStore((state) => state.logoFollowTheme);
   const initTheme = useSettingsStore((state) => state.initTheme);
 
   useEffect(() => {
     initTheme();
   }, [initTheme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.logoFollowTheme = String(logoFollowTheme);
+  }, [logoFollowTheme]);
 
   useEffect(() => {
     const root = document.documentElement;

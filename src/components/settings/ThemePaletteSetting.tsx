@@ -1,20 +1,19 @@
 /**
  * @file ThemePaletteSetting.tsx
- * @description 通用设置主题色板选择器：分别配置浅色与深色两套独立主题色，支持实时预览与无障碍键盘交互
+ * @description 通用设置主题色板选择器：分别以下拉控件配置浅色与深色两套独立主题色，支持双拼色板预览与无障碍键盘交互
  */
 
-import React from 'react';
+import React, { useId } from 'react';
 import { Icon } from '@iconify/react';
-import { Chip } from '@heroui/react';
+import { Chip, ListBox, Select, Switch } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
 import themeSwatchSvg from '@/assets/svg/icons/theme-swatch.svg?raw';
 import { InlineSvg } from '@/components/general/InlineSvg';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useIsDarkTheme } from '@/hooks/useTheme';
 import { DARK_THEME_PALETTES, LIGHT_THEME_PALETTES, ThemePaletteDefinition } from '@/utils/themes';
-import { cn } from '@/utils/cn';
 
-interface PaletteSectionProps<T extends string> {
+interface PaletteSelectRowProps<T extends string> {
   title: string;
   icon: string;
   isActiveMode: boolean;
@@ -24,30 +23,27 @@ interface PaletteSectionProps<T extends string> {
 }
 
 /**
- * 渲染单个明暗模式下的主题色卡网格区块
- * @param props 分组标题、图标、当前模式是否生效、色板列表与选中回调
+ * 渲染单个明暗模式下的主题色下拉选择行
+ * @param props 行标题、图标、当前模式是否生效、色板列表、当前选中值与变更回调
  */
-function PaletteSection<T extends string>({
+function PaletteSelectRow<T extends string>({
   title,
   icon,
   isActiveMode,
   palettes,
   selectedId,
   onSelect,
-}: PaletteSectionProps<T>) {
+}: PaletteSelectRowProps<T>) {
   const { t } = useTranslation();
+  const labelId = useId();
 
   return (
-    <div className="px-4 py-3 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Icon
-            icon={icon}
-            className="size-3.5 text-foreground-muted shrink-0"
-            aria-hidden="true"
-          />
-          <span className="text-xs font-medium text-foreground-muted truncate">{title}</span>
-        </div>
+    <div className="flex items-center justify-between gap-3 sm:gap-4 px-4 py-3">
+      <div className="flex items-center gap-2 min-w-0">
+        <Icon icon={icon} className="size-4 text-foreground-muted shrink-0" aria-hidden="true" />
+        <span id={labelId} className="text-sm font-medium text-foreground truncate">
+          {title}
+        </span>
         {isActiveMode && (
           <Chip size="sm" color="accent" variant="soft" className="h-5 px-2 text-[11px] shrink-0">
             {t('settings.themeActiveBadge')}
@@ -55,57 +51,47 @@ function PaletteSection<T extends string>({
         )}
       </div>
 
-      <div role="radiogroup" aria-label={title} className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {palettes.map((palette) => {
-          const isSelected = palette.id === selectedId;
-          const label = t(palette.labelKey);
+      <Select
+        value={selectedId}
+        onChange={(key) => {
+          if (key) onSelect(key as T);
+        }}
+        aria-labelledby={labelId}
+        className="w-38 sm:w-40 shrink-0"
+      >
+        <Select.Trigger className="text-sm rounded-full">
+          <Select.Value className="text-sm min-w-0 truncate" />
+          <Select.Indicator className="text-foreground-muted" />
+        </Select.Trigger>
+        <Select.Popover>
+          <ListBox>
+            {palettes.map((palette) => {
+              const label = t(palette.labelKey);
 
-          return (
-            <button
-              key={palette.id}
-              type="button"
-              role="radio"
-              aria-checked={isSelected}
-              onClick={() => onSelect(palette.id)}
-              className={cn(
-                'group relative flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 cursor-pointer',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-                isSelected
-                  ? isActiveMode
-                    ? 'border-accent bg-accent/10 text-foreground'
-                    : 'border-foreground-muted/45 bg-surface-hover/85 text-foreground'
-                  : 'border-border/70 bg-(--field-background)/75 text-foreground hover:bg-surface-hover/80 hover:border-border-strong'
-              )}
-            >
-              {/* 矢量圆形双拼色板预览：两个半圆分别呈现主题底色与强调色，避免 CSS border 渐变平铺漏边 */}
-              <InlineSvg
-                svg={themeSwatchSvg}
-                aria-hidden="true"
-                style={
-                  {
-                    '--swatch-bg': palette.colors.background,
-                    '--swatch-accent': palette.colors.accent,
-                  } as React.CSSProperties
-                }
-                className="size-6 shrink-0 rounded-full shadow-subtle [forced-color-adjust:none]"
-              />
-
-              <span className="min-w-0 flex-1 truncate text-xs font-medium">{label}</span>
-
-              {isSelected && (
-                <Icon
-                  icon="lucide:check"
-                  className={cn(
-                    'size-3.5 shrink-0',
-                    isActiveMode ? 'text-accent' : 'text-foreground-muted'
-                  )}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
+              return (
+                <ListBox.Item key={palette.id} id={palette.id} textValue={label}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {/* 矢量圆形双拼色板预览：两个半圆分别呈现主题底色与强调色 */}
+                    <InlineSvg
+                      svg={themeSwatchSvg}
+                      aria-hidden="true"
+                      style={
+                        {
+                          '--swatch-bg': palette.colors.background,
+                          '--swatch-accent': palette.colors.accent,
+                        } as React.CSSProperties
+                      }
+                      className="size-4.5 shrink-0 rounded-full shadow-subtle [forced-color-adjust:none]"
+                    />
+                    <span className="truncate">{label}</span>
+                  </div>
+                  <ListBox.ItemIndicator className="text-accent" />
+                </ListBox.Item>
+              );
+            })}
+          </ListBox>
+        </Select.Popover>
+      </Select>
     </div>
   );
 }
@@ -118,12 +104,14 @@ export const ThemePaletteSetting: React.FC = () => {
   const isDark = useIsDarkTheme();
   const lightTheme = useSettingsStore((state) => state.lightTheme);
   const darkTheme = useSettingsStore((state) => state.darkTheme);
+  const logoFollowTheme = useSettingsStore((state) => state.logoFollowTheme);
   const setLightTheme = useSettingsStore((state) => state.setLightTheme);
   const setDarkTheme = useSettingsStore((state) => state.setDarkTheme);
+  const setLogoFollowTheme = useSettingsStore((state) => state.setLogoFollowTheme);
 
   return (
     <>
-      <PaletteSection
+      <PaletteSelectRow
         title={t('settings.lightThemePalette')}
         icon="lucide:sun"
         isActiveMode={!isDark}
@@ -131,7 +119,7 @@ export const ThemePaletteSetting: React.FC = () => {
         selectedId={lightTheme}
         onSelect={setLightTheme}
       />
-      <PaletteSection
+      <PaletteSelectRow
         title={t('settings.darkThemePalette')}
         icon="lucide:moon"
         isActiveMode={isDark}
@@ -139,6 +127,23 @@ export const ThemePaletteSetting: React.FC = () => {
         selectedId={darkTheme}
         onSelect={setDarkTheme}
       />
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <label className="text-sm font-medium text-foreground">
+          {t('settings.logoFollowTheme')}
+        </label>
+        <Switch
+          isSelected={logoFollowTheme}
+          onChange={setLogoFollowTheme}
+          aria-label={t('settings.logoFollowTheme')}
+          size="md"
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+      </div>
     </>
   );
 };

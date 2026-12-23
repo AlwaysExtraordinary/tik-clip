@@ -27,6 +27,7 @@
     "themeSystem": "System",
     "lightThemePalette": "Light Theme Palette",
     "darkThemePalette": "Dark Theme Palette",
+    "logoFollowTheme": "Logo Follows Theme",
     "themeActiveBadge": "Active",
     "themes": {
       "light": {
