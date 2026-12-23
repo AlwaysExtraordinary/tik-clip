@@ -18,7 +18,13 @@ import { useDesktopFullscreen } from '@/hooks/useFullscreen';
 import { VideoPlayer } from '@/components/video/VideoPlayer';
 import { ClipPanel } from '@/components/clip/ClipPanel';
 import { EmptyState } from '@/components/video/EmptyState';
-import { usePlayerStore } from '@/stores/playerStore';
+import {
+  usePlayerStore,
+  DEFAULT_CLIP_PANEL_WIDTH,
+  MIN_CLIP_PANEL_WIDTH,
+  MAX_CLIP_PANEL_WIDTH,
+  clampClipPanelWidth,
+} from '@/stores/playerStore';
 import { cn } from '@/utils/cn';
 import { navigateBackToVideos, VideoDetailLocationState } from '@/utils/videoTransition';
 import { Button } from '@heroui/react';
@@ -37,7 +43,11 @@ export const VideoDetailPage: React.FC = () => {
   const useFallbackEntrance = Boolean(locationState?.useFallbackEntrance && transitionSource);
   const headingRef = useRef<HTMLSpanElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
+  const mainContentRef = useRef<HTMLDivElement>(null);
   const [isFallbackAnimating, setIsFallbackAnimating] = useState<boolean>(useFallbackEntrance);
+  const [mainContentWidth, setMainContentWidth] = useState<number>(0);
+  const [dragPanelWidth, setDragPanelWidth] = useState<number | null>(null);
+  const [isResizingClipPanel, setIsResizingClipPanel] = useState<boolean>(false);
 
   const { directoryRef, directoryHandle, isHandleRestoring, hasDirectoryPermission } =
     useDirectory();
@@ -51,6 +61,8 @@ export const VideoDetailPage: React.FC = () => {
   const {
     isClipPanelOpen,
     setIsClipPanelOpen,
+    clipPanelWidth,
+    setClipPanelWidth,
     setEditingClip,
     detailFitMode,
     toggleDetailFitMode,
@@ -169,6 +181,67 @@ export const VideoDetailPage: React.FC = () => {
   useEffect(() => {
     loadVideoData();
   }, [loadVideoData]);
+
+  // 监听主内容区域宽度，动态限制片段编辑面板最大宽度，防止挤压播放器
+  useEffect(() => {
+    const el = mainContentRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      setMainContentWidth(el.clientWidth);
+    };
+    updateWidth();
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        setMainContentWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, [isLoading, video, activeDirectory, hasDirectoryPermission]);
+
+  // 计算当前布局下片段编辑面板允许的最大宽度
+  const maxClipPanelWidth = useMemo(() => {
+    if (mainContentWidth <= 0) return MAX_CLIP_PANEL_WIDTH;
+    // 桌面分栏布局下保证视频播放器至少保留 360px（含 16px 间距）
+    if (mainContentWidth >= 700) {
+      return Math.max(
+        MIN_CLIP_PANEL_WIDTH,
+        Math.min(MAX_CLIP_PANEL_WIDTH, Math.floor(mainContentWidth - 360 - 16))
+      );
+    }
+    // 窄屏抽屉布局下不超过容器宽度的 85%
+    return Math.max(
+      MIN_CLIP_PANEL_WIDTH,
+      Math.min(MAX_CLIP_PANEL_WIDTH, Math.floor(mainContentWidth * 0.85))
+    );
+  }, [mainContentWidth]);
+
+  const resolvedClipPanelWidth = clampClipPanelWidth(
+    dragPanelWidth ?? clipPanelWidth,
+    maxClipPanelWidth
+  );
+
+  // 拖拽过程中实时更新临时宽度，不频繁写入持久化存储
+  const handleClipPanelWidthChange = useCallback(
+    (nextWidth: number) => {
+      setDragPanelWidth(clampClipPanelWidth(nextWidth, maxClipPanelWidth));
+    },
+    [maxClipPanelWidth]
+  );
+
+  // 拖拽结束或键盘调整后提交并持久化最终宽度
+  const handleClipPanelWidthCommit = useCallback(
+    (nextWidth: number) => {
+      const clamped = clampClipPanelWidth(nextWidth, maxClipPanelWidth);
+      setClipPanelWidth(clamped);
+      setDragPanelWidth(null);
+    },
+    [maxClipPanelWidth, setClipPanelWidth]
+  );
 
   // 处理片段保存（新建或更新）
   const handleSaveClip = async (
@@ -346,8 +419,10 @@ export const VideoDetailPage: React.FC = () => {
 
       {/* 主内容区域：视频播放器 + 片段面板 */}
       <div
+        ref={mainContentRef}
         className={cn(
-          'relative flex min-h-0 min-w-0 flex-1 transition-all duration-300 ease-in-out',
+          'relative flex min-h-0 min-w-0 flex-1',
+          isResizingClipPanel ? 'transition-none' : 'transition-all duration-300 ease-in-out',
           isClipPanelExpanded ? '@3xl:gap-4' : 'gap-0'
         )}
       >
@@ -394,27 +469,36 @@ export const VideoDetailPage: React.FC = () => {
         {shouldRenderClipPanel && (
           <div
             data-vt-panel={transitionSource && isClipPanelExpanded ? 'true' : undefined}
+            style={{ '--clip-panel-width': `${resolvedClipPanelWidth}px` } as React.CSSProperties}
             className={cn(
-              'h-full shrink-0 transition-all duration-300 ease-in-out',
+              'h-full shrink-0',
+              isResizingClipPanel ? 'transition-none' : 'transition-all duration-300 ease-in-out',
               // 移动端样式：从右侧悬浮滑出
-              'fixed inset-y-0 right-0 z-50 w-88 max-w-[85vw] p-4',
+              'fixed inset-y-0 right-0 z-50 w-[var(--clip-panel-width)] max-w-[85vw] p-4',
               // 桌面端给标题栏空位
               isTauri() ? 'pt-10' : '',
               // 桌面端样式：常规 flex 侧边栏与折叠过渡
               '@3xl:static @3xl:inset-auto @3xl:z-auto @3xl:max-w-none @3xl:p-0',
               isClipPanelExpanded
-                ? 'translate-x-0 opacity-100 @3xl:w-88'
+                ? 'translate-x-0 opacity-100 @3xl:w-[var(--clip-panel-width)]'
                 : 'pointer-events-none translate-x-full opacity-0 overflow-hidden @3xl:w-0 @3xl:translate-x-[calc(100%+3rem)]',
               isFallbackAnimating && isClipPanelExpanded && 'video-detail-panel-enter'
             )}
           >
-            <div className="h-full w-full @3xl:w-88">
+            <div className="h-full w-full @3xl:w-[var(--clip-panel-width)]">
               <ClipPanel
                 videoDuration={video.duration}
                 getCurrentVideoTime={getCurrentVideoTime}
                 clips={clips}
                 onSaveClip={handleSaveClip}
                 onDeleteClip={handleDeleteClip}
+                panelWidth={resolvedClipPanelWidth}
+                minWidth={MIN_CLIP_PANEL_WIDTH}
+                maxWidth={maxClipPanelWidth}
+                defaultWidth={DEFAULT_CLIP_PANEL_WIDTH}
+                onPanelWidthChange={handleClipPanelWidthChange}
+                onPanelWidthCommit={handleClipPanelWidthCommit}
+                onResizingChange={setIsResizingClipPanel}
               />
             </div>
           </div>

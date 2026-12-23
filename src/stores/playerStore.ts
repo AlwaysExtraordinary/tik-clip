@@ -3,6 +3,36 @@ import { Clip } from '@/types/clip';
 
 export type VideoFitMode = 'contain' | 'cover';
 
+export const DEFAULT_CLIP_PANEL_WIDTH = 352;
+export const MIN_CLIP_PANEL_WIDTH = 240;
+export const MAX_CLIP_PANEL_WIDTH = 560;
+
+const STORAGE_KEY_CLIP_PANEL_WIDTH = 'tik_clip_clip_panel_width';
+
+// 将片段面板宽度限制在合法范围内
+export const clampClipPanelWidth = (
+  width: number,
+  maxWidth: number = MAX_CLIP_PANEL_WIDTH
+): number => {
+  const safeMax = Math.max(MIN_CLIP_PANEL_WIDTH, Math.min(MAX_CLIP_PANEL_WIDTH, maxWidth));
+  return Math.round(Math.max(MIN_CLIP_PANEL_WIDTH, Math.min(safeMax, width)));
+};
+
+const getInitialClipPanelWidth = (): number => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_CLIP_PANEL_WIDTH);
+    if (saved !== null) {
+      const parsed = Number(saved);
+      if (Number.isFinite(parsed)) {
+        return clampClipPanelWidth(parsed);
+      }
+    }
+  } catch {
+    // 忽略存储错误
+  }
+  return DEFAULT_CLIP_PANEL_WIDTH;
+};
+
 const getInitialClipsFitMode = (): VideoFitMode => {
   try {
     const saved = localStorage.getItem('tik_clip_clips_fit_mode');
@@ -60,6 +90,7 @@ const getInitialMuted = (): boolean => {
 
 interface PlayerState {
   isClipPanelOpen: boolean;
+  clipPanelWidth: number;
   editingPoint: 'start' | 'end';
   editingClip: Clip | null;
   seekTargetTime: number | null; // 用于请求视频播放器跳转进度
@@ -73,6 +104,8 @@ interface PlayerState {
   setIsClipPanelOpen: (isOpen: boolean) => void;
   /** 切换片段编辑面板打开状态 */
   toggleClipPanel: () => void;
+  /** 设置片段编辑面板宽度并持久化 */
+  setClipPanelWidth: (width: number) => void;
   /** 设置当前正在编辑的时间打点类型 */
   setEditingPoint: (point: 'start' | 'end') => void;
   /** 设置当前正在编辑的片段数据 */
@@ -101,6 +134,7 @@ interface PlayerState {
 
 export const usePlayerStore = create<PlayerState>((set) => ({
   isClipPanelOpen: false,
+  clipPanelWidth: getInitialClipPanelWidth(),
   editingPoint: 'start',
   editingClip: null,
   seekTargetTime: null,
@@ -112,6 +146,15 @@ export const usePlayerStore = create<PlayerState>((set) => ({
 
   setIsClipPanelOpen: (isClipPanelOpen) => set({ isClipPanelOpen }),
   toggleClipPanel: () => set((state) => ({ isClipPanelOpen: !state.isClipPanelOpen })),
+  setClipPanelWidth: (width) => {
+    const clamped = clampClipPanelWidth(width);
+    try {
+      localStorage.setItem(STORAGE_KEY_CLIP_PANEL_WIDTH, String(clamped));
+    } catch {
+      // 忽略存储错误
+    }
+    set({ clipPanelWidth: clamped });
+  },
   setEditingPoint: (editingPoint) => set({ editingPoint }),
   setEditingClip: (editingClip) => set({ editingClip }),
   requestSeek: (seekTargetTime) => set({ seekTargetTime }),

@@ -126,6 +126,14 @@ html.sidebar-dragging * {
   cursor: grabbing !important;
 }
 
+/* 片段编辑面板左侧拖拽调整宽度时锁定光标并禁止误选文本 */
+html.clip-panel-resizing,
+html.clip-panel-resizing * {
+  cursor: col-resize !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
 .sidebar-tab-list {
   --drop-marker-color: var(--accent);
   --drop-marker-line-size: 2px;

@@ -173,11 +173,14 @@
     "addClips": "Add Clips",
     "editClip": "Edit Clip",
     "closePanel": "Close clip panel",
-    "existingClips": "Existing Clips ({{count}})"
+    "existingClips": "Existing Clips ({{count}})",
+    "resizePanel": "Drag to resize clip panel",
+    "resizePanelHint": "Drag to resize, double-click to reset"
   },
   "clipForm": {
-    "start": "start",
-    "end": "end",
+    "start": "Start",
+    "end": "End",
+    "duration": "Duration",
     "tags": "Tags",
     "addTag": "Add Tag",
     "tagPlaceholder": "Tag name",

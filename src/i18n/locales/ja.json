@@ -173,11 +173,14 @@
     "addClips": "クリップを追加",
     "editClip": "クリップを編集",
     "closePanel": "クリップパネルを閉じる",
-    "existingClips": "作成済みクリップ ({{count}})"
+    "existingClips": "作成済みクリップ ({{count}})",
+    "resizePanel": "ドラッグしてクリップパネルの幅を調整",
+    "resizePanelHint": "ドラッグで幅を調整、ダブルクリックでリセット"
   },
   "clipForm": {
     "start": "開始",
     "end": "終了",
+    "duration": "長さ",
     "tags": "タグ",
     "addTag": "タグを追加",
     "tagPlaceholder": "タグ名を入力",

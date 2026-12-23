@@ -173,11 +173,14 @@
     "addClips": "添加片段",
     "editClip": "编辑片段",
     "closePanel": "关闭片段面板",
-    "existingClips": "已有片段 ({{count}})"
+    "existingClips": "已有片段 ({{count}})",
+    "resizePanel": "拖动调整片段面板宽度",
+    "resizePanelHint": "拖动调整宽度，双击恢复默认"
   },
   "clipForm": {
     "start": "开始",
     "end": "结束",
+    "duration": "片段时长",
     "tags": "标签",
     "addTag": "添加标签",
     "tagPlaceholder": "输入标签名称",
