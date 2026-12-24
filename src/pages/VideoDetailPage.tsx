@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
@@ -30,25 +30,60 @@ import {
   isVideoDetailEntranceTransitioning,
   navigateBackToVideos,
   VideoDetailLocationState,
+  VideoDetailTransitionSource,
   waitForVideoDetailEntranceTransition,
 } from '@/utils/videoTransition';
+import { useVideosPageStore } from '@/stores/videosPageStore';
 import { Button } from '@heroui/react';
 
-export const VideoDetailPage: React.FC = () => {
+interface VideoDetailPageProps {
+  /** 当前播放的视频 ID（由保活容器传入，避免切走页面时路由参数失效） */
+  videoId: string;
+  /** 页面当前是否处于激活可见态（用于保活切走暂停与切回同步） */
+  isVisible?: boolean;
+}
+
+export const VideoDetailPage: React.FC<VideoDetailPageProps> = ({ videoId, isVisible = true }) => {
   const { t } = useTranslation();
-  const { videoId } = useParams<{ videoId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = location.state as VideoDetailLocationState | undefined;
-  const initialTime = locationState?.initialTime;
-  const preloadedVideo = locationState?.preloadedVideo;
-  const preloadedSrc = locationState?.preloadedSrc;
-  const preloadedFile = locationState?.preloadedFile;
-  const transitionSource = locationState?.transitionSource;
-  const useFallbackEntrance = Boolean(locationState?.useFallbackEntrance && transitionSource);
+
+  // 快照首次进入该视频时的路由状态，避免切去其它页面再切回时因 location.state 变化导致重载或丢失来源
+  const [entryState] = useState<{
+    initialTime?: number;
+    preloadedVideo?: Video;
+    preloadedSrc?: string | null;
+    preloadedFile?: File | null;
+    transitionSource?: VideoDetailTransitionSource;
+    useFallbackEntrance: boolean;
+    initialLocationKey: string;
+  }>(() => ({
+    initialTime: locationState?.initialTime,
+    preloadedVideo: locationState?.preloadedVideo,
+    preloadedSrc: locationState?.preloadedSrc,
+    preloadedFile: locationState?.preloadedFile,
+    transitionSource: locationState?.transitionSource,
+    useFallbackEntrance: Boolean(
+      locationState?.useFallbackEntrance && locationState?.transitionSource
+    ),
+    initialLocationKey: location.key,
+  }));
+
+  const {
+    initialTime,
+    preloadedVideo,
+    preloadedSrc,
+    preloadedFile,
+    transitionSource,
+    useFallbackEntrance,
+  } = entryState;
   const headingRef = useRef<HTMLSpanElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const mainContentRef = useRef<HTMLDivElement>(null);
+  const hasBeenHiddenRef = useRef<boolean>(false);
+  const needsRefreshOnVisibleRef = useRef<boolean>(false);
+  const lastHandledLocationKeyRef = useRef<string>(entryState.initialLocationKey);
   const [isFallbackAnimating, setIsFallbackAnimating] = useState<boolean>(useFallbackEntrance);
   const [isViewTransitioning, setIsViewTransitioning] = useState<boolean>(
     () => !useFallbackEntrance && isVideoDetailEntranceTransitioning()
@@ -57,7 +92,7 @@ export const VideoDetailPage: React.FC = () => {
   const [dragPanelWidth, setDragPanelWidth] = useState<number | null>(null);
   const [isResizingClipPanel, setIsResizingClipPanel] = useState<boolean>(false);
 
-  const { directoryRef, directoryHandle, isHandleRestoring, hasDirectoryPermission } =
+  const { directoryRef, directoryHandle, isScanning, isHandleRestoring, hasDirectoryPermission } =
     useDirectory();
   const isDesktopFullscreen = useDesktopFullscreen();
   const activeDirectory = useMemo(
@@ -111,6 +146,75 @@ export const VideoDetailPage: React.FC = () => {
   useEffect(() => {
     currentVideoTimeRef.current = initialTime ?? 0;
   }, [initialTime]);
+
+  // 卸载时仅清理属于当前视频的编辑态，避免覆盖新打开视频预置的编辑片段
+  useEffect(() => {
+    return () => {
+      const currentEditing = usePlayerStore.getState().editingClip;
+      if (currentEditing?.videoId === videoId) {
+        usePlayerStore.getState().setEditingClip(null);
+      }
+    };
+  }, [videoId]);
+
+  // 记录保活隐藏经历；若从片段流等入口再次定向跳转到同一视频的新时间点，直接请求播放器 seek
+  useEffect(() => {
+    if (!isVisible) {
+      hasBeenHiddenRef.current = true;
+      return;
+    }
+
+    if (location.key !== lastHandledLocationKeyRef.current) {
+      lastHandledLocationKeyRef.current = location.key;
+      if (typeof locationState?.initialTime === 'number') {
+        currentVideoTimeRef.current = locationState.initialTime;
+        usePlayerStore.getState().requestSeek(locationState.initialTime);
+      }
+    }
+  }, [isVisible, location.key, locationState?.initialTime]);
+
+  // 从保活隐藏态切回可见且扫描完成后，后台静默同步最新视频元数据与片段列表（不重置播放器与播放进度）
+  useEffect(() => {
+    if (!isVisible) {
+      needsRefreshOnVisibleRef.current = true;
+      return;
+    }
+
+    if (
+      !needsRefreshOnVisibleRef.current ||
+      isScanning ||
+      !activeDirectory ||
+      !hasDirectoryPermission
+    ) {
+      return;
+    }
+    needsRefreshOnVisibleRef.current = false;
+
+    let active = true;
+    async function refreshMetadata() {
+      try {
+        const [latestVideo, latestClips] = await Promise.all([
+          getVideoById(videoId),
+          getClipsByVideoId(videoId),
+        ]);
+        if (!active) return;
+
+        if (!latestVideo) {
+          setError(t('videoDetail.videoNotFound'));
+          return;
+        }
+        setVideo(latestVideo);
+        setClips(latestClips);
+      } catch (err) {
+        console.error('Failed to refresh video metadata on return:', err);
+      }
+    }
+
+    refreshMetadata();
+    return () => {
+      active = false;
+    };
+  }, [isVisible, isScanning, activeDirectory, hasDirectoryPermission, videoId, t]);
 
   // 降级入场动画结束后移除一次性动画类名，避免后续开关片段面板或切换全屏时重放
   useEffect(() => {
@@ -364,20 +468,23 @@ export const VideoDetailPage: React.FC = () => {
     }
   };
 
-  // 返回上一级界面：从视频库进入时执行反向卡片缩回过渡，其它来源直接返回
+  // 返回上一级界面：显式关闭当前保活播放页；从视频库进入时执行反向卡片缩回过渡，其它来源直接返回
   const handleBack = useCallback(() => {
-    const hasHistoryBack = Boolean(window.history.state && window.history.state.idx > 0);
+    useVideosPageStore.getState().setActiveVideoDetailId(null);
+
+    const canUseHistoryBack =
+      !hasBeenHiddenRef.current && Boolean(window.history.state && window.history.state.idx > 0);
     if (transitionSource === 'videos' && video?.id) {
       navigateBackToVideos({
         navigate,
         videoId: video.id,
         playerElement: playerContainerRef.current,
-        hasHistoryBack,
+        hasHistoryBack: canUseHistoryBack,
       });
       return;
     }
 
-    if (hasHistoryBack) {
+    if (canUseHistoryBack) {
       navigate(-1);
     } else {
       navigate('/videos');
@@ -440,7 +547,7 @@ export const VideoDetailPage: React.FC = () => {
 
       {/* 顶部返回导航栏 */}
       <div
-        data-vt-header={transitionSource ? 'true' : undefined}
+        data-vt-header={isVisible && transitionSource ? 'true' : undefined}
         className={cn(
           'flex items-center justify-between pb-3 select-none',
           isFallbackAnimating && 'video-detail-header-enter'
@@ -460,7 +567,7 @@ export const VideoDetailPage: React.FC = () => {
           <span
             ref={headingRef}
             tabIndex={-1}
-            data-video-detail-heading="true"
+            data-video-detail-heading={isVisible ? 'true' : undefined}
             className="text-md text-foreground truncate font-semibold outline-none"
             title={video.name}
           >
@@ -487,8 +594,8 @@ export const VideoDetailPage: React.FC = () => {
         {/* 视频播放器容器 */}
         <div
           ref={playerContainerRef}
-          data-vt-hero={transitionSource === 'videos' ? 'true' : undefined}
-          data-vt-player={transitionSource === 'coverflow' ? 'true' : undefined}
+          data-vt-hero={isVisible && transitionSource === 'videos' ? 'true' : undefined}
+          data-vt-player={isVisible && transitionSource === 'coverflow' ? 'true' : undefined}
           className={cn(
             'flex h-full min-w-0 flex-1',
             isFallbackAnimating && transitionSource === 'videos' && 'video-detail-enter-videos',
@@ -506,6 +613,8 @@ export const VideoDetailPage: React.FC = () => {
             onCurrentTimeChange={handleCurrentTimeChange}
             hasPrevious={false}
             hasNext={false}
+            enableKeyboardShortcuts={isVisible}
+            isSuspended={!isVisible}
             fitMode={detailFitMode}
             onToggleFitMode={toggleDetailFitMode}
             transitionCoverBlob={transitionSource === 'videos' ? (video.thumbnail ?? null) : null}
@@ -523,7 +632,9 @@ export const VideoDetailPage: React.FC = () => {
         {/* 右侧片段面板 */}
         {shouldRenderClipPanel && (
           <div
-            data-vt-panel={transitionSource && isClipPanelExpanded ? 'true' : undefined}
+            data-vt-panel={
+              isVisible && transitionSource && isClipPanelExpanded ? 'true' : undefined
+            }
             style={{ '--clip-panel-width': `${resolvedClipPanelWidth}px` } as React.CSSProperties}
             className={cn(
               'h-full shrink-0',

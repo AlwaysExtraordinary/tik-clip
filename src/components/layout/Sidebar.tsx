@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useSidebarStore } from '@/stores/sidebarStore';
 import { useClipsFeedStore } from '@/stores/clipsFeedStore';
+import { useVideosPageStore } from '@/stores/videosPageStore';
 import { getVisibleSidebarTabs, SIDEBAR_TAB_MAP } from '@/utils/constants';
 import { cn } from '@/utils/cn';
 import { BrandLogo } from '@/components/general/BrandLogo';
@@ -14,6 +15,8 @@ export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
   const isDesktop = isTauri();
   const isClipsPage = Boolean(useMatch('/clips'));
+  const isVideoDetailPage = Boolean(useMatch('/videos/:videoId'));
+  const activeVideoDetailId = useVideosPageStore((s) => s.activeVideoDetailId);
   const { setIsSettingsOpen, sidebarTabOrder, hiddenSidebarTabs } = useSettingsStore();
   const { isOpen, mode, closeSidebar } = useSidebarStore();
   const isMobile = mode === 'mobile';
@@ -106,6 +109,11 @@ export const Sidebar: React.FC = () => {
             const tab = SIDEBAR_TAB_MAP[tabId];
             const isActiveClipsTab = tab.id === '/clips' && isClipsPage;
             const useCompactHoverRefresh = isCompact && isActiveClipsTab;
+            // 从其它页面切回视频库时，若存在保活中的播放视频则直接回到该视频详情页；已在播放页时点击则回到视频库列表
+            const targetTo =
+              tab.id === '/videos' && !isVideoDetailPage && activeVideoDetailId
+                ? `/videos/${activeVideoDetailId}`
+                : tab.id;
 
             const clipsRefreshAction =
               !isCompact && isActiveClipsTab ? (
@@ -135,7 +143,7 @@ export const Sidebar: React.FC = () => {
             return (
               <NavTab
                 key={tab.id}
-                to={tab.id}
+                to={targetTo}
                 icon={tab.icon}
                 activeIcon={tab.activeIcon}
                 text={t(tab.labelKey)}

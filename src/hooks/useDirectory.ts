@@ -8,6 +8,7 @@ import {
   DirectoryRef,
 } from '@/services/fileSystem/index';
 import { useClipsFeedStore } from '@/stores/clipsFeedStore';
+import { useVideosPageStore } from '@/stores/videosPageStore';
 
 export function useDirectory() {
   const directoryRef = useAppStore((s) => s.directoryRef);
@@ -54,8 +55,9 @@ export function useDirectory() {
 
       await setStoredDirectoryRef(ref);
 
-      // 切换文件夹时与目录更新、进入扫描态同步重置 clips 全局状态，避免旧目录数据误重加载
+      // 切换文件夹时与目录更新、进入扫描态同步重置 clips 与播放详情保活状态，避免旧目录数据误重加载
       useClipsFeedStore.getState().resetFeed();
+      useVideosPageStore.getState().setActiveVideoDetailId(null);
       setDirectoryRef(ref);
       setHasDirectoryPermission(true);
       await performScan(ref);
@@ -100,6 +102,7 @@ export function useDirectory() {
         await setStoredDirectoryRef(ref);
 
         useClipsFeedStore.getState().resetFeed();
+        useVideosPageStore.getState().setActiveVideoDetailId(null);
         setDirectoryRef(ref);
         setHasDirectoryPermission(true);
         await performScan(ref);
@@ -115,6 +118,7 @@ export function useDirectory() {
 
   const disconnectDirectory = useCallback(async () => {
     useClipsFeedStore.getState().resetFeed();
+    useVideosPageStore.getState().setActiveVideoDetailId(null);
     await clearStoredDirectory();
     setDirectoryRef(null);
     setHasDirectoryPermission(false);

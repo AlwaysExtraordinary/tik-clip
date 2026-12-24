@@ -22,6 +22,9 @@ interface VideosPageState {
   /** 当前正在执行反向卡片缩回过渡的目标视频 ID */
   returningVideoId: string | null;
 
+  /** 视频库当前保活的播放详情页视频 ID（切走其他页面再切回视频库时恢复播放现场） */
+  activeVideoDetailId: string | null;
+
   setCachedVideos: (videos: Video[], directoryKey: string | null) => void;
   updateCachedVideo: (video: Video) => void;
   removeCachedVideo: (videoId: string) => void;
@@ -31,6 +34,7 @@ interface VideosPageState {
   setSearchQuery: (query: string) => void;
   setScrollTop: (scrollTop: number) => void;
   setReturningVideoId: (videoId: string | null) => void;
+  setActiveVideoDetailId: (videoId: string | null) => void;
 }
 
 export const useVideosPageStore = create<VideosPageState>((set) => ({
@@ -43,6 +47,7 @@ export const useVideosPageStore = create<VideosPageState>((set) => ({
   searchQuery: '',
   scrollTop: 0,
   returningVideoId: null,
+  activeVideoDetailId: null,
 
   setCachedVideos: (videos, directoryKey) =>
     set({
@@ -59,6 +64,7 @@ export const useVideosPageStore = create<VideosPageState>((set) => ({
   removeCachedVideo: (videoId) =>
     set((state) => ({
       cachedVideos: state.cachedVideos.filter((v) => v.id !== videoId),
+      activeVideoDetailId: state.activeVideoDetailId === videoId ? null : state.activeVideoDetailId,
     })),
 
   setSelectedCategory: (category) =>
@@ -73,4 +79,6 @@ export const useVideosPageStore = create<VideosPageState>((set) => ({
   setScrollTop: (scrollTop) => set({ scrollTop }),
 
   setReturningVideoId: (returningVideoId) => set({ returningVideoId }),
+
+  setActiveVideoDetailId: (activeVideoDetailId) => set({ activeVideoDetailId }),
 }));

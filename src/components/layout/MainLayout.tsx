@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { matchPath, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { clsx } from 'clsx';
@@ -14,8 +14,10 @@ import {
   useSidebarStore,
 } from '@/stores/sidebarStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useVideosPageStore } from '@/stores/videosPageStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
 import { ClipsPage } from '@/pages/ClipsPage';
+import { VideoDetailPage } from '@/pages/VideoDetailPage';
 import { isTauri } from '@/services/fileSystem/index';
 import { getVisibleSidebarTabs } from '@/utils/constants';
 import { SidebarTabId } from '@/types/settings';
@@ -33,8 +35,27 @@ export const MainLayout: React.FC = () => {
 
   const isClips = location.pathname === '/clips';
   const isCoverflow = location.pathname === '/coverflow';
+  const isVideosList = location.pathname === '/videos';
+  const videoDetailMatch = matchPath('/videos/:videoId', location.pathname);
+  const routeVideoId = videoDetailMatch?.params.videoId ?? null;
+  const isVideoDetail = Boolean(routeVideoId);
   const [hasVisitedClips, setHasVisitedClips] = useState(isClips);
   const [hasVisitedCoverflow, setHasVisitedCoverflow] = useState(isCoverflow);
+
+  const activeVideoDetailId = useVideosPageStore((state) => state.activeVideoDetailId);
+  const setActiveVideoDetailId = useVideosPageStore((state) => state.setActiveVideoDetailId);
+
+  // 当前挂载或保活的视频详情 ID：路由命中播放页时同步挂载，显式回到视频库列表时立即卸载，切去其它页时保活
+  const keptAliveVideoId = routeVideoId ?? (isVideosList ? null : activeVideoDetailId);
+
+  // 同步视频详情保活状态至 Store（回到视频库列表页时自动清空）
+  useEffect(() => {
+    if (routeVideoId) {
+      setActiveVideoDetailId(routeVideoId);
+    } else if (isVideosList) {
+      setActiveVideoDetailId(null);
+    }
+  }, [routeVideoId, isVideosList, setActiveVideoDetailId]);
 
   // 当前所处顶层导航页被隐藏时，自动跳转至首个可见标签页
   useEffect(() => {
@@ -163,11 +184,31 @@ export const MainLayout: React.FC = () => {
             </div>
           )}
 
+          {/* 视频详情播放页轻量保活容器：切换其它导航页时暂停并保留播放现场，切回即刻续播 */}
+          {keptAliveVideoId && (
+            <div
+              aria-hidden={!isVideoDetail}
+              inert={!isVideoDetail}
+              className={clsx(
+                'absolute inset-0 w-full h-full flex flex-col',
+                isVideoDetail
+                  ? 'visible opacity-100'
+                  : 'z-0 invisible opacity-0 pointer-events-none'
+              )}
+            >
+              <VideoDetailPage
+                key={keptAliveVideoId}
+                videoId={keptAliveVideoId}
+                isVisible={isVideoDetail}
+              />
+            </div>
+          )}
+
           {/* 其它常规页面通过 Outlet 渲染 */}
           <div
             className={clsx(
               'w-full h-full flex flex-col',
-              isCoverflow || isClips ? 'hidden' : 'block'
+              isCoverflow || isClips || isVideoDetail ? 'hidden' : 'block'
             )}
           >
             <Outlet />

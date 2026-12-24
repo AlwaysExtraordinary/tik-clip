@@ -190,8 +190,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isDesktopFullscreen: isOwnDesktopFullscreen,
     toggle: toggleInternalFullscreen,
   } = useElementFullscreen(containerRef, {
-    enabled: !isFullscreenControlled,
+    enabled: !isFullscreenControlled && !isSuspended,
   });
+
+  // 页面切入保活隐藏态时，若当前容器仍处于 Web 原生全屏则自动退出
+  useEffect(() => {
+    if (!isSuspended || isFullscreenControlled) return;
+    if (document.fullscreenElement && document.fullscreenElement === containerRef.current) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, [isSuspended, isFullscreenControlled]);
 
   const isFullscreen = isFullscreenControlled ? isFullscreenProp : internalFullscreen;
 
@@ -391,8 +399,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setVideoUrl(null);
   }, [src, file]);
 
-  // 处理来自外部状态的跳转请求（例如编辑片段或点击时间标签）
+  // 处理来自外部状态的跳转请求（例如编辑片段或点击时间标签，仅当前激活可见的播放器响应）
   useEffect(() => {
+    if (isSuspended || isPreloading || isExiting) return;
     if (seekTargetTime !== null && videoRef.current) {
       const minTime = isClipMode && startTime !== undefined ? startTime : 0;
       const maxTime = isClipMode && endTime !== undefined ? endTime : duration || 999999;
@@ -401,7 +410,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setCurrentTime(clamped);
       requestSeek(null);
     }
-  }, [seekTargetTime, requestSeek, isClipMode, startTime, endTime, duration, activeVideoUrl]);
+  }, [
+    isSuspended,
+    isPreloading,
+    isExiting,
+    seekTargetTime,
+    requestSeek,
+    isClipMode,
+    startTime,
+    endTime,
+    duration,
+    activeVideoUrl,
+  ]);
 
   // 清除自动隐藏定时器
   const clearHideTimer = useCallback(() => {
@@ -804,7 +824,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onToggleFullscreen: handleToggleFullscreen,
       onToggleMute: toggleMute,
     },
-    enableKeyboardShortcuts
+    enableKeyboardShortcuts && !isSuspended && !isPreloading && !isExiting
   );
 
   // 同步 preloading / suspended 与播放状态：仅当激活且可见时播放，非激活或隐藏保活时强制暂停
