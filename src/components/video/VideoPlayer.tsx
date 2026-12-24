@@ -64,6 +64,8 @@ interface VideoPlayerProps {
   onGoToVideoDetail?: (currentTime?: number) => void;
   /** 路由过渡期间首帧未解码前展示的封面底图（仅视频库/封面流跳转传入，首帧就绪后自动淡出卸载） */
   transitionCoverBlob?: Blob | null;
+  /** 路由进场过渡动画期间延后挂载 <video> 与环境取色层，避免高分辨率视频首帧解码阻塞过渡帧率 */
+  deferMediaLoad?: boolean;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -94,12 +96,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   onRevealInExplorer,
   onGoToVideoDetail,
   transitionCoverBlob = null,
+  deferMediaLoad = false,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const [videoUrl, setVideoUrl] = useState<string | null>(() => src ?? null);
+  const activeVideoUrl = deferMediaLoad ? null : videoUrl;
   // 标记首次元数据加载与起始时间定位是否已完成（用于避免片段模式从 0 字节处浪费预读）
   const [isInitialSeekDone, setIsInitialSeekDone] = useState(false);
 
@@ -141,11 +145,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // 若视频源同步命中缓存且已具备首帧数据，立即放行淡出封面底图
   useEffect(() => {
-    if (!isTransitionCoverMounted || !videoUrl) return;
+    if (!isTransitionCoverMounted || !activeVideoUrl) return;
     if (videoRef.current && videoRef.current.readyState >= 2) {
       setIsFirstFrameReady(true);
     }
-  }, [isTransitionCoverMounted, videoUrl]);
+  }, [isTransitionCoverMounted, activeVideoUrl]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   // 播放状态与生命周期同步引用（用于取消在途 play Promise 及防止自动播放覆盖用户暂停）
@@ -212,7 +216,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const activeFitMode = fitModeProp ?? detailFitMode;
   const handleToggleFitMode = onToggleFitMode ?? toggleDetailFitMode;
-  const isAmbientEdgeFillEnabled = autoFillVideoEdges && activeFitMode === 'contain' && Boolean(videoUrl);
+  const isAmbientEdgeFillEnabled =
+    autoFillVideoEdges && activeFitMode === 'contain' && Boolean(activeVideoUrl);
 
   const activeShowCountdown = showCountdownProp ?? storeShowCountdown;
   const handleToggleCountdown = onToggleCountdown ?? storeToggleShowCountdown;
@@ -223,7 +228,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       videoRef.current.volume = volume;
       videoRef.current.muted = isMuted;
     }
-  }, [volume, isMuted]);
+  }, [volume, isMuted, activeVideoUrl]);
 
   // 填充模式下的画面平移偏移量（像素）
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
@@ -252,7 +257,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     playRequestIdRef.current += 1;
     setIsPlaying(false);
     setIsInitialSeekDone(false);
-  }, [videoUrl, startTime, endTime]);
+  }, [activeVideoUrl, startTime, endTime]);
 
   // 切换视频显示模式时恢复默认填充显示
   useEffect(() => {
@@ -391,7 +396,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setCurrentTime(clamped);
       requestSeek(null);
     }
-  }, [seekTargetTime, requestSeek, isClipMode, startTime, endTime, duration]);
+  }, [seekTargetTime, requestSeek, isClipMode, startTime, endTime, duration, activeVideoUrl]);
 
   // 清除自动隐藏定时器
   const clearHideTimer = useCallback(() => {
@@ -1124,16 +1129,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <VideoAmbientBackdrop
             videoRef={videoRef}
             containerRef={containerRef}
-            videoUrl={videoUrl}
+            videoUrl={activeVideoUrl}
             isPlaying={isPlaying}
             isPreloading={isPreloading}
             isExiting={isExiting}
           />
         )}
-        {videoUrl ? (
+        {activeVideoUrl ? (
           <video
             ref={videoRef}
-            src={videoUrl}
+            src={activeVideoUrl}
             crossOrigin="anonymous"
             preload={effectivePreload}
             onLoadedMetadata={handleLoadedMetadata}
@@ -1153,7 +1158,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onPause={() => setIsPlaying(false)}
             onError={(e) => {
               handleFirstFrameReady();
-              console.error('Video element playback error:', e.currentTarget.error, videoUrl);
+              console.error('Video element playback error:', e.currentTarget.error, activeVideoUrl);
             }}
             playsInline
             style={{
@@ -1169,7 +1174,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               activeFitMode === 'contain' && !isAmbientEdgeFillEnabled && 'bg-surface'
             )}
           />
-        ) : !isTransitionCoverMounted ? (
+        ) : !isTransitionCoverMounted && !deferMediaLoad ? (
           <div className="text-foreground-muted flex flex-col items-center justify-center gap-2">
             <Icon icon="lucide:video" className="size-12 opacity-30" />
             <p className="text-xs font-medium">{t('player.loading')}</p>
@@ -1261,7 +1266,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             isMuted={isMuted}
             onVolumeChange={setVolume}
             onToggleMute={toggleMute}
-            videoUrl={showThumbnailPreview ? videoUrl : null}
+            videoUrl={showThumbnailPreview ? activeVideoUrl : null}
             videoCacheKey={videoCacheKey}
             isVisible={isControlsShown}
           />

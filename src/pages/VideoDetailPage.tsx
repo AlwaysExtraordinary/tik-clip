@@ -26,7 +26,12 @@ import {
   clampClipPanelWidth,
 } from '@/stores/playerStore';
 import { cn } from '@/utils/cn';
-import { navigateBackToVideos, VideoDetailLocationState } from '@/utils/videoTransition';
+import {
+  isVideoDetailEntranceTransitioning,
+  navigateBackToVideos,
+  VideoDetailLocationState,
+  waitForVideoDetailEntranceTransition,
+} from '@/utils/videoTransition';
 import { Button } from '@heroui/react';
 
 export const VideoDetailPage: React.FC = () => {
@@ -45,6 +50,9 @@ export const VideoDetailPage: React.FC = () => {
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const mainContentRef = useRef<HTMLDivElement>(null);
   const [isFallbackAnimating, setIsFallbackAnimating] = useState<boolean>(useFallbackEntrance);
+  const [isViewTransitioning, setIsViewTransitioning] = useState<boolean>(
+    () => !useFallbackEntrance && isVideoDetailEntranceTransitioning()
+  );
   const [mainContentWidth, setMainContentWidth] = useState<number>(0);
   const [dragPanelWidth, setDragPanelWidth] = useState<number | null>(null);
   const [isResizingClipPanel, setIsResizingClipPanel] = useState<boolean>(false);
@@ -117,6 +125,26 @@ export const VideoDetailPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [useFallbackEntrance, videoId]);
 
+  // 监听原生 View Transition 进场动画落定后再放行视频解码器挂载，避免 4K 解码阻塞过渡合成
+  useEffect(() => {
+    if (useFallbackEntrance || !isVideoDetailEntranceTransitioning()) {
+      setIsViewTransitioning(false);
+      return;
+    }
+    let active = true;
+    setIsViewTransitioning(true);
+    waitForVideoDetailEntranceTransition().then(() => {
+      if (active) {
+        setIsViewTransitioning(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [useFallbackEntrance, videoId]);
+
+  const isEntranceTransitioning = isViewTransitioning || isFallbackAnimating;
+
   // 降级入场或无过渡切换时在视图就绪后引导焦点至标题节点（原生 View Transition 由结束回调统一处理）
   useEffect(() => {
     if (!useFallbackEntrance || isLoading || !video) return;
@@ -132,42 +160,76 @@ export const VideoDetailPage: React.FC = () => {
   const getCurrentVideoTime = useCallback(() => currentVideoTimeRef.current, []);
 
   // 加载视频元数据与文件（若已存在预加载数据，则后台静默补全片段，不展示全局 Loading）
-  const loadVideoData = useCallback(async () => {
+  useEffect(() => {
     if (!videoId) return;
-    if (!preloadedVideo) {
-      setIsLoading(true);
-    }
-    setError(null);
+    let active = true;
 
-    try {
-      const v = preloadedVideo || (await getVideoById(videoId));
-      if (!v) {
-        setError(t('videoDetail.videoNotFound'));
-        return;
-      }
+    async function loadVideoData() {
       if (!preloadedVideo) {
-        setVideo(v);
+        setIsLoading(true);
       }
+      setError(null);
 
-      const clipList = await getClipsByVideoId(videoId);
-      setClips(clipList);
+      try {
+        const v = preloadedVideo || (await getVideoById(videoId!));
+        if (!active) return;
 
-      if (!preloadedSrc && !preloadedFile && activeDirectory && hasDirectoryPermission) {
-        try {
-          const mediaSource = await getVideoMediaSource(activeDirectory, v.folderName, v.fileName);
-          setVideoFile(mediaSource.file || null);
-          setVideoSrc(mediaSource.file ? null : mediaSource.src || null);
-        } catch (fileErr) {
-          console.error('Failed to load video media source from disk:', fileErr);
-          setError(t('videoDetail.videoReadError'));
+        if (!v) {
+          setError(t('videoDetail.videoNotFound'));
+          return;
+        }
+        if (!preloadedVideo) {
+          setVideo(v);
+        }
+
+        const shouldLoadMedia =
+          !preloadedSrc && !preloadedFile && Boolean(activeDirectory) && hasDirectoryPermission;
+
+        // 并发读取片段列表与轻量媒体源句柄，避免阻塞进场过渡同时消除过渡后二次等待
+        const [clipList, mediaSourceResult] = await Promise.all([
+          getClipsByVideoId(videoId!),
+          shouldLoadMedia && activeDirectory
+            ? getVideoMediaSource(activeDirectory, v.folderName, v.fileName)
+                .then((source) => ({ ok: true as const, source }))
+                .catch((fileErr: unknown) => ({ ok: false as const, error: fileErr }))
+            : Promise.resolve(null),
+        ]);
+        if (!active) return;
+
+        setClips(clipList);
+        setIsLoading(false);
+
+        if (mediaSourceResult) {
+          // 等待进场过渡动画落定后再提交媒体源，防止过渡期间 4K 解码与纹理分配抢占 GPU 合成线程
+          await waitForVideoDetailEntranceTransition();
+          if (!active) return;
+
+          if (mediaSourceResult.ok) {
+            setVideoFile(mediaSourceResult.source.file || null);
+            setVideoSrc(
+              mediaSourceResult.source.file ? null : mediaSourceResult.source.src || null
+            );
+          } else {
+            console.error('Failed to load video media source from disk:', mediaSourceResult.error);
+            setError(t('videoDetail.videoReadError'));
+          }
+        }
+      } catch (err) {
+        if (!active) return;
+        console.error(err);
+        setError(t('videoDetail.loadError'));
+      } finally {
+        if (active) {
+          setIsLoading(false);
         }
       }
-    } catch (err) {
-      console.error(err);
-      setError(t('videoDetail.loadError'));
-    } finally {
-      setIsLoading(false);
     }
+
+    loadVideoData();
+
+    return () => {
+      active = false;
+    };
   }, [
     videoId,
     preloadedVideo,
@@ -177,10 +239,6 @@ export const VideoDetailPage: React.FC = () => {
     hasDirectoryPermission,
     t,
   ]);
-
-  useEffect(() => {
-    loadVideoData();
-  }, [loadVideoData]);
 
   // 监听主内容区域宽度，动态限制片段编辑面板最大宽度，防止挤压播放器
   useEffect(() => {
@@ -451,6 +509,7 @@ export const VideoDetailPage: React.FC = () => {
             fitMode={detailFitMode}
             onToggleFitMode={toggleDetailFitMode}
             transitionCoverBlob={transitionSource === 'videos' ? (video.thumbnail ?? null) : null}
+            deferMediaLoad={isEntranceTransitioning}
             onRevealInExplorer={
               isTauri() && activeDirectory?.path
                 ? () => {

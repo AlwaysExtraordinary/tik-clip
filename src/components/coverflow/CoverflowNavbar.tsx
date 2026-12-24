@@ -98,11 +98,13 @@ export const CoverflowNavbar: React.FC<CoverflowNavbarProps> = memo(
       [viewMode, onViewModeChange]
     );
 
-    // 渲染演员下拉选项列表
+    // 渲染演员下拉选项列表（存在搜索框时关闭自动/悬停聚焦，避免虚拟焦点反推聚焦搜索框）
     const actorListBox = (
       <ListBox
         aria-label={t('videos.filterByActor')}
-        className="max-h-72 gap-0.5 p-1.5"
+        autoFocus={showSearch ? false : undefined}
+        shouldFocusOnHover={showSearch ? false : undefined}
+        className="max-h-72 gap-0.5 p-1.5 no-scrollbar"
         renderEmptyState={() => (
           <EmptyState className="py-6 text-xs text-foreground-muted">
             {t('coverflow.noMatchingActor')}
@@ -221,7 +223,6 @@ export const CoverflowNavbar: React.FC<CoverflowNavbarProps> = memo(
                   {showSearch ? (
                     <Autocomplete.Filter filter={contains}>
                       <SearchField
-                        autoFocus
                         aria-label={t('coverflow.searchActor')}
                         className="px-2 pb-1.5 pt-0"
                       >

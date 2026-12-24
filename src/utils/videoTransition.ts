@@ -49,6 +49,63 @@ let activeTransitionToken = 0;
 // 反向返回视频库时用于等待 VideosPage 恢复滚动位置与可见卡片挂载的一次性解析器
 let pendingVideosReturnResolver: (() => void) | null = null;
 
+// 进场过渡动画进行中的共享 Promise 与解析器（用于在动画落定后再挂载视频解码器，避免 4K 解码抢占合成线程）
+let pendingEntranceTransitionPromise: Promise<void> | null = null;
+let resolvePendingEntranceTransition: (() => void) | null = null;
+let entranceTransitionTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
+// 结束当前进场过渡门控并通知等待中的播放页挂载视频源
+function finishEntranceTransition(): void {
+  if (entranceTransitionTimeoutId !== null) {
+    clearTimeout(entranceTransitionTimeoutId);
+    entranceTransitionTimeoutId = null;
+  }
+  const resolver = resolvePendingEntranceTransition;
+  pendingEntranceTransitionPromise = null;
+  resolvePendingEntranceTransition = null;
+  resolver?.();
+}
+
+// 开启进场过渡门控（附带超时兜底，防止极端异常下阻塞视频加载）
+function beginEntranceTransition(maxDurationMs = 700): void {
+  finishEntranceTransition();
+  pendingEntranceTransitionPromise = new Promise<void>((resolve) => {
+    resolvePendingEntranceTransition = resolve;
+  });
+  entranceTransitionTimeoutId = setTimeout(() => {
+    finishEntranceTransition();
+  }, maxDurationMs);
+}
+
+// 在 View Transition 结束并提交末帧绘制后放行视频解码器挂载
+function settleEntranceTransitionAfterPaint(token: number): void {
+  if (activeTransitionToken !== token) return;
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.requestAnimationFrame === 'function' &&
+    typeof document !== 'undefined' &&
+    !document.hidden
+  ) {
+    window.requestAnimationFrame(() => {
+      if (activeTransitionToken === token) {
+        finishEntranceTransition();
+      }
+    });
+    return;
+  }
+  finishEntranceTransition();
+}
+
+// 查询当前是否处于视频详情页进场 View Transition 期间
+export function isVideoDetailEntranceTransitioning(): boolean {
+  return pendingEntranceTransitionPromise !== null;
+}
+
+// 等待当前视频详情页进场 View Transition 完成（无活跃过渡时立即返回）
+export function waitForVideoDetailEntranceTransition(): Promise<void> {
+  return pendingEntranceTransitionPromise ?? Promise.resolve();
+}
+
 // 通知视频库页面已完成反向过渡前的滚动恢复与可见缩略图挂载
 export function notifyVideosPageReturnReady(): void {
   const resolver = pendingVideosReturnResolver;
@@ -180,8 +237,9 @@ export function navigateToVideoDetail({
   const targetPath = `/videos/${videoId}`;
   const reducedMotion = prefersReducedMotion();
 
-  // 清理可能残留的返回标记
+  // 清理可能残留的返回标记与旧进场门控
   useVideosPageStore.getState().setReturningVideoId(null);
+  finishEntranceTransition();
 
   // 尊重系统减少动态效果设置：零动画直达
   if (reducedMotion) {
@@ -239,6 +297,9 @@ export function navigateToVideoDetail({
     useFallbackEntrance: false,
   };
 
+  // 在触发路由挂载前开启进场门控，确保详情页首帧即可感知活跃过渡并延后视频解码器初始化
+  beginEntranceTransition();
+
   let transition: ViewTransitionLike;
   try {
     transition = startViewTransition(async () => {
@@ -260,6 +321,7 @@ export function navigateToVideoDetail({
   } catch {
     // 极端环境下若 startViewTransition 抛错，安全清理并回退至降级入场
     if (activeTransitionToken === token) {
+      finishEntranceTransition();
       delete root.dataset.videoTransition;
       root.style.removeProperty('--vt-hero-start-radius');
     }
@@ -280,6 +342,7 @@ export function navigateToVideoDetail({
     if (activeTransitionToken === token) {
       delete root.dataset.videoTransition;
       root.style.removeProperty('--vt-hero-start-radius');
+      settleEntranceTransitionAfterPaint(token);
       routeFocusToVideoDetailHeading();
     }
   });
@@ -297,6 +360,8 @@ export function navigateBackToVideos({
   playerElement,
   hasHistoryBack,
 }: NavigateBackToVideosOptions): void {
+  finishEntranceTransition();
+
   const performNavigation = () => {
     if (hasHistoryBack) {
       return navigate(-1);

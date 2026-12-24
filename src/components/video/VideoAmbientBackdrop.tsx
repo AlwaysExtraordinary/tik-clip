@@ -397,9 +397,9 @@ export const VideoAmbientBackdrop: React.FC<VideoAmbientBackdropProps> = ({
       rafId = requestAnimationFrame(tick);
     };
 
-    // 校验容器与视频宽高比是否产生空白边缘，并在出现空白边缘时立即同步采样
-    const syncBlankEdges = () => {
-      if (isDisposed) return;
+    // 校验容器与视频宽高比是否产生空白边缘，并在出现空白边缘时立即同步采样（返回本次是否已采样）
+    const syncBlankEdges = (): boolean => {
+      if (isDisposed) return false;
       const nextHasBlank = computeHasBlankEdges(container, video);
       const prevHasBlank = stateRef.current.hasBlankEdges;
       stateRef.current.hasBlankEdges = nextHasBlank;
@@ -407,11 +407,12 @@ export const VideoAmbientBackdrop: React.FC<VideoAmbientBackdropProps> = ({
 
       if (!nextHasBlank) {
         stopLoop();
-        return;
+        return false;
       }
 
+      let sampled = false;
       if (!prevHasBlank || !hasInitializedColor) {
-        const sampled = sampleCurrentVideoFrame(!hasInitializedColor);
+        sampled = sampleCurrentVideoFrame(!hasInitializedColor);
         if (sampled) {
           lastSampleTime = performance.now();
         }
@@ -421,12 +422,16 @@ export const VideoAmbientBackdrop: React.FC<VideoAmbientBackdropProps> = ({
       if ((playing && !preloading && !exiting && !video.paused) || isDirty) {
         ensureLoopRunning();
       }
+      return sampled;
     };
 
-    // 视频首帧就绪、跳转定位或分辨率变更时的事件回调
-    const handleFrameEvent = () => {
-      syncBlankEdges();
+    // 视频首帧就绪、跳转定位或分辨率变更时的事件回调（去重 loadeddata/canplay 连发，避免 4K 重复回读 GPU 帧）
+    const handleFrameEvent = (event: Event) => {
+      const sampledInSync = syncBlankEdges();
       if (!stateRef.current.hasBlankEdges) return;
+      if (sampledInSync) return;
+      if (event.type === 'canplay' && hasInitializedColor) return;
+
       const snap = !hasInitializedColor || stateRef.current.isPreloading || video.paused;
       if (sampleCurrentVideoFrame(snap)) {
         lastSampleTime = performance.now();
