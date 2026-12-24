@@ -7,7 +7,12 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { TitleBar } from '@/components/layout/TitleBar';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { UpdateModal } from '@/components/updater/UpdateModal';
-import { useSidebarStore } from '@/stores/sidebarStore';
+import {
+  getSidebarModeFromViewport,
+  SIDEBAR_COMPACT_BREAKPOINT,
+  SIDEBAR_EXPANDED_BREAKPOINT,
+  useSidebarStore,
+} from '@/stores/sidebarStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
 import { isTauri } from '@/services/fileSystem/index';
@@ -18,7 +23,8 @@ import { cn } from '@/utils/cn';
 export const MainLayout: React.FC = () => {
   const { t } = useTranslation();
   const isDesktop = isTauri();
-  const { isOpen, isMobile, openSidebar, closeSidebar, setIsMobile } = useSidebarStore();
+  const { isOpen, mode, openSidebar, closeSidebar, setMode } = useSidebarStore();
+  const isMobile = mode === 'mobile';
   const sidebarTabOrder = useSettingsStore((state) => state.sidebarTabOrder);
   const hiddenSidebarTabs = useSettingsStore((state) => state.hiddenSidebarTabs);
   const location = useLocation();
@@ -43,15 +49,37 @@ export const MainLayout: React.FC = () => {
     }
   }, [isCoverflow, hasVisitedCoverflow]);
 
-  // 监听屏幕尺寸变化
+  // 监听视口断点变化，同步侧边栏三态（完整 / 缩略 / 移动端抽屉）
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
+    const compactMedia = window.matchMedia(`(min-width: ${SIDEBAR_COMPACT_BREAKPOINT}px)`);
+    const expandedMedia = window.matchMedia(`(min-width: ${SIDEBAR_EXPANDED_BREAKPOINT}px)`);
+
+    const handleViewportChange = () => {
+      setMode(getSidebarModeFromViewport());
     };
 
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [setIsMobile]);
+    handleViewportChange();
+    compactMedia.addEventListener('change', handleViewportChange);
+    expandedMedia.addEventListener('change', handleViewportChange);
+    return () => {
+      compactMedia.removeEventListener('change', handleViewportChange);
+      expandedMedia.removeEventListener('change', handleViewportChange);
+    };
+  }, [setMode]);
+
+  // 移动端抽屉展开时支持按 Escape 键收起
+  useEffect(() => {
+    if (!isMobile || !isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeSidebar();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobile, isOpen, closeSidebar]);
 
   return (
     <div className="flex flex-col h-screen w-screen bg-background overflow-hidden font-sans relative">
