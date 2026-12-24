@@ -1,5 +1,6 @@
 import { Video } from '@/types/video';
 import { Clip } from '@/types/clip';
+import { createThumbnailBlob } from '@/db/videos';
 import {
   DirectoryRef,
   IFileSystemAdapter,
@@ -128,8 +129,10 @@ function createTauriScanDriver(rootPath: string): IScanDriver {
       try {
         const fullPath = joinNativePath(rootPath, relativeDir, fileName);
         const bytes = await readFile(fullPath);
-        return new Blob([bytes], { type: getImageMimeType(fileName) });
-      } catch {
+        if (!bytes || bytes.byteLength === 0) return null;
+        return createThumbnailBlob(bytes, getImageMimeType(fileName)) ?? null;
+      } catch (err) {
+        console.warn(`Failed to read cover file ${relativeDir}/${fileName}:`, err);
         return null;
       }
     },

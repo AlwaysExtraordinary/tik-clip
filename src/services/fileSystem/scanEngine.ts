@@ -1,7 +1,14 @@
 import { Video } from '@/types/video';
 import { Clip } from '@/types/clip';
 import { db } from '@/db/database';
-import { deleteVideos, saveVideos } from '@/db/videos';
+import {
+  deleteVideos,
+  getAllVideos,
+  isLegacyPersistedThumbnail,
+  materializeThumbnailBlob,
+  saveVideos,
+  updateVideo,
+} from '@/db/videos';
 import { generateVideoThumbnail, getVideoDuration } from '@/services/thumbnail';
 import { generateVideoId } from '@/utils/id';
 import { DirectoryRef, ScanProgress, VideoMetadataPatch } from './types';
@@ -149,7 +156,7 @@ async function processDiscoveredVideo(
   }
 
   let thumbnailBlob: Blob | undefined = undefined;
-  let duration: number;
+  let duration = 0;
   let hasCover: boolean;
   let coverLastModified: number | undefined = undefined;
   let coverSize: number | undefined = undefined;
@@ -161,11 +168,18 @@ async function processDiscoveredVideo(
       coverLastModified = coverStat?.lastModified ?? 0;
       coverSize = coverStat?.size ?? 0;
 
+      // 旧版直接落盘的 IndexedDB Blob 在 macOS WKWebView 中易失效，重扫时强制从磁盘重新读取并迁移
+      const hasReusableCoverThumbnail =
+        existingVideo?.thumbnail instanceof Blob &&
+        existingVideo.thumbnail.size > 0 &&
+        !isLegacyPersistedThumbnail(existingVideo.thumbnail);
+
       const isCoverUnchanged =
         existingVideo?.hasCover === true &&
+        coverSize > 0 &&
         existingVideo.coverLastModified === coverLastModified &&
         existingVideo.coverSize === coverSize &&
-        Boolean(existingVideo.thumbnail);
+        hasReusableCoverThumbnail;
 
       if (isCoverUnchanged) {
         thumbnailBlob = existingVideo.thumbnail;
@@ -199,17 +213,29 @@ async function processDiscoveredVideo(
       existingVideo?.videoLastModified === entry.lastModified &&
       existingVideo.videoSize === entry.size;
 
+    const existingValidThumbnail =
+      existingVideo?.thumbnail instanceof Blob && existingVideo.thumbnail.size > 0
+        ? existingVideo.thumbnail
+        : undefined;
+
     const canReuseGeneratedThumbnail =
       !wasCoverCleared &&
       isVideoUnchanged &&
-      Boolean(existingVideo?.thumbnail) &&
+      Boolean(existingValidThumbnail) &&
       (existingVideo?.duration || 0) > 0 &&
       existingVideo.hasCover === false;
 
-    if (canReuseGeneratedThumbnail) {
-      thumbnailBlob = existingVideo.thumbnail;
+    if (canReuseGeneratedThumbnail && existingValidThumbnail) {
+      if (isLegacyPersistedThumbnail(existingValidThumbnail)) {
+        // 尝试将旧版 Blob 转为安全内存字节以完成迁移；若已损坏则降级重新截帧
+        thumbnailBlob = await materializeThumbnailBlob(existingValidThumbnail);
+      } else {
+        thumbnailBlob = existingValidThumbnail;
+      }
       duration = existingVideo.duration;
-    } else {
+    }
+
+    if (!thumbnailBlob) {
       try {
         const source = await driver.getThumbnailSource(entry.folderName, entry.fileName);
         const thumbResult = await generateVideoThumbnail(source);
@@ -217,7 +243,10 @@ async function processDiscoveredVideo(
         duration = thumbResult.duration;
       } catch (err) {
         console.warn(`Failed to generate thumbnail for ${entry.relativePath}:`, err);
-        thumbnailBlob = existingVideo?.thumbnail;
+        thumbnailBlob =
+          existingValidThumbnail && !isLegacyPersistedThumbnail(existingValidThumbnail)
+            ? existingValidThumbnail
+            : await materializeThumbnailBlob(existingValidThumbnail);
         duration = existingVideo?.duration || 0;
       }
     }
@@ -474,7 +503,7 @@ export async function runFullLibraryScan(
   const [entries, manifest, allExistingVideos] = await Promise.all([
     discoverVideoEntries(driver, [''], true),
     readLibraryManifest(target),
-    db.videos.toArray(),
+    getAllVideos(),
   ]);
 
   const existingById = new Map<string, Video>();
@@ -571,7 +600,7 @@ export async function runPartialDirectoriesScan(
   const [entries, manifest, allExistingVideos] = await Promise.all([
     discoverVideoEntries(driver, uniqueDirs, false),
     readLibraryManifest(target),
-    db.videos.toArray(),
+    getAllVideos(),
   ]);
 
   const existingById = new Map<string, Video>();
@@ -635,7 +664,7 @@ async function ensureVideoFingerprint(
   try {
     const fp = await computeFingerprint(video.folderName, video.fileName);
     if (fp) {
-      await db.videos.update(video.id, { fingerprint: fp }).catch(() => {});
+      await updateVideo(video.id, { fingerprint: fp }).catch(() => {});
     }
     return fp;
   } catch (err) {

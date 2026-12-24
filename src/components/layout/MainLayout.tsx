@@ -15,6 +15,7 @@ import {
 } from '@/stores/sidebarStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
+import { ClipsPage } from '@/pages/ClipsPage';
 import { isTauri } from '@/services/fileSystem/index';
 import { getVisibleSidebarTabs } from '@/utils/constants';
 import { SidebarTabId } from '@/types/settings';
@@ -30,7 +31,9 @@ export const MainLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const isClips = location.pathname === '/clips';
   const isCoverflow = location.pathname === '/coverflow';
+  const [hasVisitedClips, setHasVisitedClips] = useState(isClips);
   const [hasVisitedCoverflow, setHasVisitedCoverflow] = useState(isCoverflow);
 
   // 当前所处顶层导航页被隐藏时，自动跳转至首个可见标签页
@@ -42,7 +45,13 @@ export const MainLayout: React.FC = () => {
     }
   }, [hiddenSidebarTabs, location.pathname, navigate, sidebarTabOrder]);
 
-  // 首次访问 Coverflow 时激活挂载，之后保持常驻缓存
+  // 首次访问片段流或 Coverflow 时激活挂载，之后常驻保活（切走暂停并释放非当前预载）
+  useEffect(() => {
+    if (isClips && !hasVisitedClips) {
+      setHasVisitedClips(true);
+    }
+  }, [isClips, hasVisitedClips]);
+
   useEffect(() => {
     if (isCoverflow && !hasVisitedCoverflow) {
       setHasVisitedCoverflow(true);
@@ -126,6 +135,20 @@ export const MainLayout: React.FC = () => {
 
         {/* 主内容区域 */}
         <main id="app-main" className="flex-1 h-full overflow-hidden relative flex flex-col">
+          {/* 片段流轻量保活容器：切走时暂停播放并释放相邻预载，仅保留当前帧缓冲，切回即刻出画 */}
+          {hasVisitedClips && !hiddenSidebarTabs.includes('/clips') && (
+            <div
+              aria-hidden={!isClips}
+              inert={!isClips}
+              className={clsx(
+                'absolute inset-0 w-full h-full flex flex-col',
+                isClips ? 'z-10 visible opacity-100' : 'z-0 invisible opacity-0 pointer-events-none'
+              )}
+            >
+              <ClipsPage isVisible={isClips} />
+            </div>
+          )}
+
           {/* Coverflow 独立持久化缓存容器，切换页面时不销毁 WebGL 场景与纹理 */}
           {hasVisitedCoverflow && (
             <div
@@ -141,7 +164,12 @@ export const MainLayout: React.FC = () => {
           )}
 
           {/* 其它常规页面通过 Outlet 渲染 */}
-          <div className={clsx('w-full h-full flex flex-col', isCoverflow ? 'hidden' : 'block')}>
+          <div
+            className={clsx(
+              'w-full h-full flex flex-col',
+              isCoverflow || isClips ? 'hidden' : 'block'
+            )}
+          >
             <Outlet />
           </div>
         </main>

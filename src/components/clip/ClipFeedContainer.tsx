@@ -45,6 +45,8 @@ interface ClipFeedContainerProps {
   onGoToVideoDetail?: (item: ShuffleItem, currentTime: number) => void;
   /** 刷新重看回调（已看完当前片段列表时触发） */
   onRefresh?: () => void;
+  /** 页面当前是否处于可见激活态（不可见时仅保留当前项暂停态并释放相邻预载） */
+  isVisible?: boolean;
 }
 
 /**
@@ -85,6 +87,7 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
   onRevealInExplorer,
   onGoToVideoDetail,
   onRefresh,
+  isVisible = true,
 }) => {
   const { clipsFitMode, toggleClipsFitMode } = usePlayerStore();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -361,6 +364,11 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
       })();
     };
 
+    // 页面保活隐藏时不触发新的磁盘读取或相邻项预载，保留当前项已缓存的媒体源
+    if (!isVisible) {
+      return;
+    }
+
     // 先同步已有缓存，再立即加载当前播放项
     syncMediaMapFromCache();
     ensureItemLoaded(shuffleQueue.getItemAt(currentIndex));
@@ -374,7 +382,14 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     return () => {
       clearTimeout(neighborTimer);
     };
-  }, [currentIndex, loadMediaSource, queueVersion, shuffleQueue, shuffleQueue.totalCount]);
+  }, [
+    currentIndex,
+    isVisible,
+    loadMediaSource,
+    queueVersion,
+    shuffleQueue,
+    shuffleQueue.totalCount,
+  ]);
 
   // 滚动吸附完成结算
   const handleScrollSettle = useCallback(() => {
@@ -434,9 +449,9 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
     container.scrollTo({ top: prevIdx * h, behavior: 'smooth' });
   }, []);
 
-  // 当处于末尾已看完提示卡片时，监听键盘向上键与全局多媒体上一曲事件以返回上一片段
+  // 当处于末尾已看完提示卡片且页面可见时，监听键盘向上键与全局多媒体上一曲事件以返回上一片段
   useEffect(() => {
-    if (currentIndex !== shuffleQueue.totalCount) return;
+    if (!isVisible || currentIndex !== shuffleQueue.totalCount) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -467,7 +482,7 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('tik-clip:media-previous', handleMediaPrevious);
     };
-  }, [currentIndex, shuffleQueue.totalCount, triggerPrevious]);
+  }, [currentIndex, isVisible, shuffleQueue.totalCount, triggerPrevious]);
 
   /**
    * 传统鼠标滚轮独立分流拦截处理
@@ -626,8 +641,10 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
         const item = shuffleQueue.getItemAt(index);
         if (!item) return null;
 
-        // 预渲染前后各 1 项（共维持 3 个播放器实例），保证滑动切换时展示真实的起始视频帧
-        const isNearCurrent = Math.abs(index - currentIndex) <= 1;
+        // 可见时预渲染前后各 1 项（共 3 个播放器）；保活隐藏时仅保留当前项，释放相邻解码器与帧缓冲
+        const isNearCurrent = isVisible
+          ? Math.abs(index - currentIndex) <= 1
+          : index === currentIndex;
         const mediaSource = mediaMap[item.video.id];
         const isActive = index === currentIndex;
         const isRandomVideo = Boolean(item.isRandomVideo);
@@ -667,8 +684,9 @@ export const ClipFeedContainer: React.FC<ClipFeedContainerProps> = ({
                 hasPrevious={currentIndex > 0}
                 hasNext={currentIndex < totalCount}
                 showScissorsButton={false}
-                enableKeyboardShortcuts={isActive}
+                enableKeyboardShortcuts={isActive && isVisible}
                 isPreloading={!isActive}
+                isSuspended={!isVisible}
                 fitMode={clipsFitMode}
                 onToggleFitMode={toggleClipsFitMode}
                 isFullscreen={isFullscreen}

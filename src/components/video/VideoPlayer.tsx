@@ -52,6 +52,8 @@ interface VideoPlayerProps {
   isExiting?: boolean;
   /** 是否处于后台预加载模式（仅预解码首帧并 seek 到起始点，不自动播放声音） */
   isPreloading?: boolean;
+  /** 所在页面处于保活隐藏态（暂停解码与副作用但保留当前帧缓冲，恢复可见时无缝续播） */
+  isSuspended?: boolean;
   fitMode?: VideoFitMode;
   onToggleFitMode?: () => void;
   showCountdown?: boolean;
@@ -87,6 +89,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   enableKeyboardShortcuts = true,
   isExiting = false,
   isPreloading = false,
+  isSuspended = false,
   fitMode: fitModeProp,
   onToggleFitMode,
   showCountdown: showCountdownProp,
@@ -155,6 +158,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // 播放状态与生命周期同步引用（用于取消在途 play Promise 及防止自动播放覆盖用户暂停）
   const isPlayingRef = useRef(isPlaying);
   const isPreloadingRef = useRef(isPreloading);
+  const isSuspendedRef = useRef(isSuspended);
   const isExitingRef = useRef(isExiting);
   const userPausedRef = useRef(false);
   const playRequestIdRef = useRef(0);
@@ -162,11 +166,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useLayoutEffect(() => {
     isPlayingRef.current = isPlaying;
     isPreloadingRef.current = isPreloading;
+    isSuspendedRef.current = isSuspended;
     isExitingRef.current = isExiting;
-  }, [isPlaying, isPreloading, isExiting]);
+  }, [isPlaying, isPreloading, isSuspended, isExiting]);
 
-  // 播放时阻止系统休眠 / 屏幕常亮（预加载时不阻止休眠）
-  useWakeLock(isPlaying && !isPreloading);
+  // 播放时阻止系统休眠 / 屏幕常亮（预加载或页面保活隐藏时不阻止休眠）
+  useWakeLock(isPlaying && !isPreloading && !isSuspended);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(false);
@@ -266,7 +271,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // 仅在活跃的覆盖填充模式下监听 Ctrl 键状态
   useEffect(() => {
-    if (activeFitMode !== 'cover' || isPreloading || isExiting) {
+    if (activeFitMode !== 'cover' || isPreloading || isSuspended || isExiting) {
       setIsCtrlPressed(false);
       return;
     }
@@ -297,7 +302,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeFitMode, isPreloading, isExiting]);
+  }, [activeFitMode, isPreloading, isSuspended, isExiting]);
 
   /**
    * 计算填充模式下画面允许的最大平移偏移量
@@ -528,12 +533,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     (video: HTMLVideoElement) => {
       const requestId = ++playRequestIdRef.current;
 
-      // 校验当前播放请求是否已被用户暂停或预加载/退出状态取消
+      // 校验当前播放请求是否已被用户暂停或预加载/隐藏保活/退出状态取消
       const enforcePauseIfCancelled = (): boolean => {
         if (
           playRequestIdRef.current !== requestId ||
           userPausedRef.current ||
           isPreloadingRef.current ||
+          isSuspendedRef.current ||
           isExitingRef.current
         ) {
           video.pause();
@@ -801,21 +807,27 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     enableKeyboardShortcuts
   );
 
-  // 同步 preloading 与播放状态：仅当处于激活状态（!isPreloading && !isExiting）时播放，非激活时强制暂停
+  // 同步 preloading / suspended 与播放状态：仅当激活且可见时播放，非激活或隐藏保活时强制暂停
   const prevPreloadingRef = useRef(isPreloading);
+  const prevSuspendedRef = useRef(isSuspended);
   useEffect(() => {
     const wasPreloading = prevPreloadingRef.current;
+    const wasSuspended = prevSuspendedRef.current;
     prevPreloadingRef.current = isPreloading;
+    prevSuspendedRef.current = isSuspended;
 
     if (isPreloading || isExiting) {
       playRequestIdRef.current += 1;
       userPausedRef.current = false;
+    } else if (isSuspended) {
+      // 页面保活隐藏时仅中断在途播放请求，保留用户离开前的手动暂停状态
+      playRequestIdRef.current += 1;
     }
 
     const video = videoRef.current;
     if (!video) return;
 
-    if (isPreloading || isExiting) {
+    if (isPreloading || isExiting || isSuspended) {
       video.pause();
       setIsPlaying(false);
       setIsFastForwarding(false);
@@ -844,9 +856,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           attemptPlay(video);
         }
       }
+    } else if (wasSuspended && !isSuspended) {
+      // 从保活隐藏态恢复可见：直接从原已解码帧续播，不触发重新 seek
+      if (video.readyState >= 1 && !userPausedRef.current) {
+        const isAtClipEnd =
+          isClipMode && endTime !== undefined && video.currentTime >= endTime - 0.05;
+        if (!isAtClipEnd && !video.ended) {
+          attemptPlay(video);
+        }
+      }
     }
   }, [
     isPreloading,
+    isSuspended,
     isExiting,
     isClipMode,
     startTime,
@@ -907,7 +929,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // 播放期间通过 rAF 高频同步进度条与片段精确边界（解决原生 timeupdate 250ms 延迟与 3x 快进越界问题）
   useEffect(() => {
-    if (!isPlaying || isPreloading || isExiting) return;
+    if (!isPlaying || isPreloading || isSuspended || isExiting) return;
 
     let frameId = 0;
     const tick = () => {
@@ -923,7 +945,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [isPlaying, isPreloading, isExiting, enforceClipBoundaries]);
+  }, [isPlaying, isPreloading, isSuspended, isExiting, enforceClipBoundaries]);
 
   // Video 原生事件处理
   const handleLoadedMetadata = () => {
@@ -996,8 +1018,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     setIsInitialSeekDone(true);
 
-    // 非预加载且用户未主动暂停时自动播放，否则确保暂停在起始位置
-    if (!isPreloading && !isExiting && !userPausedRef.current) {
+    // 非预加载、非隐藏保活且用户未主动暂停时自动播放，否则确保暂停在起始位置
+    if (!isPreloading && !isSuspended && !isExiting && !userPausedRef.current) {
       attemptPlay(video);
     } else {
       playRequestIdRef.current += 1;
@@ -1008,7 +1030,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // 视频播放进度更新（兜底后台标签页 rAF 暂停时的边界检查及向父层汇报进度）
   const handleTimeUpdate = () => {
-    if (isPreloading) return;
+    if (isPreloading || isSuspended) return;
     const video = videoRef.current;
     if (!video) return;
 
@@ -1096,7 +1118,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     (isClipMode && (startTime ?? 0) > 0) ||
     (!isClipMode && ((initialTime ?? 0) > 0 || randomStartRatio !== undefined));
   const effectivePreload: 'auto' | 'metadata' =
-    isPreloading || isExiting || (hasNonZeroInitialTarget && !isInitialSeekDone)
+    isPreloading || isSuspended || isExiting || (hasNonZeroInitialTarget && !isInitialSeekDone)
       ? 'metadata'
       : 'auto';
 
@@ -1131,7 +1153,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             containerRef={containerRef}
             videoUrl={activeVideoUrl}
             isPlaying={isPlaying}
-            isPreloading={isPreloading}
+            isPreloading={isPreloading || isSuspended}
             isExiting={isExiting}
           />
         )}
@@ -1148,7 +1170,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleVideoEnded}
             onPlay={() => {
-              if (userPausedRef.current || isPreloadingRef.current || isExitingRef.current) {
+              if (
+                userPausedRef.current ||
+                isPreloadingRef.current ||
+                isSuspendedRef.current ||
+                isExitingRef.current
+              ) {
                 videoRef.current?.pause();
                 setIsPlaying(false);
                 return;

@@ -54,6 +54,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   const { t } = useTranslation();
   const { showSinglePageCover, coverAspectRatio, blurCovers } = useSettingsStore();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [hasLoadError, setHasLoadError] = useState(false);
   const [isVisible, setIsVisible] = useState(eagerLoad);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(() =>
     thumbnailBlob ? (thumbnailNaturalSizeCache.get(thumbnailBlob) ?? null) : null
@@ -86,8 +87,9 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
 
   // 同步管理 Object URL 生命周期（使用 useLayoutEffect 确保返回过渡首帧在绘制前已就绪）
   useLayoutEffect(() => {
-    if (!effectiveVisible || !thumbnailBlob) {
+    if (!effectiveVisible || !thumbnailBlob || thumbnailBlob.size === 0) {
       setImageUrl(null);
+      setHasLoadError(false);
       setNaturalSize(null);
       return;
     }
@@ -98,6 +100,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
     }
 
     const url = URL.createObjectURL(thumbnailBlob);
+    setHasLoadError(false);
     setImageUrl(url);
 
     return () => {
@@ -164,7 +167,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
         className
       )}
     >
-      {imageUrl ? (
+      {imageUrl && !hasLoadError ? (
         <img
           ref={imgRef}
           src={imageUrl}
@@ -175,7 +178,6 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
             isFrontCoverCropped ? 'object-right' : 'object-center',
             blurCovers && 'blur-lg scale-120'
           )}
-          loading={eagerLoad ? 'eager' : 'lazy'}
           onLoad={(e) => {
             const img = e.currentTarget;
             if (img.naturalWidth && img.naturalHeight) {
@@ -185,6 +187,9 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
               }
               setNaturalSize(size);
             }
+          }}
+          onError={() => {
+            setHasLoadError(true);
           }}
         />
       ) : (

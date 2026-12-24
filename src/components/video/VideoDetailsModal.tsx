@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Modal, Input, TextArea, Button, useOverlayState, ComboBox, ListBox } from '@heroui/react';
 import { Icon } from '@iconify/react';
 import { Video, VideoLink } from '@/types/video';
-import { db } from '@/db/database';
+import { getAllVideos, updateVideo } from '@/db/videos';
 import { updateVideoMetadata } from '@/services/fileSystem/index';
 import { DirectoryRef } from '@/services/fileSystem/types';
 
@@ -60,7 +60,7 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
 
     const loadOptions = async () => {
       try {
-        const allVideos = await db.videos.toArray();
+        const allVideos = await getAllVideos();
         const actorSet = new Set<string>();
         const linkTitleSet = new Set<string>();
 
@@ -255,7 +255,7 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
       }
 
       // 2. 更新 IndexedDB 本地数据库记录
-      await db.videos.update(video.id, {
+      await updateVideo(video.id, {
         name: trimmedName,
         category: trimmedCategory || undefined,
         actor: trimmedActor || undefined,

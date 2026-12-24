@@ -273,6 +273,8 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
             !cur ||
             cur.id !== v.id ||
             cur.video.updatedAt !== v.updatedAt ||
+            cur.video.coverLastModified !== v.coverLastModified ||
+            cur.video.coverSize !== v.coverSize ||
             cur.video.duration !== v.duration ||
             cur.video.clipsCount !== v.clipsCount ||
             cur.title !== getVideoDisplayTitle(v) ||
@@ -292,11 +294,13 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
     }
   }, [loadCoverflowMovies]);
 
-  // 5. 当目录重新扫描时，重置视图状态为列表模式
+  // 5. 当目录重新扫描时，重置视图状态并清理即将销毁的 WebGL 场景引用
   useEffect(() => {
     if (isScanning) {
       viewStateRef.current = VIEW_STATES.LIST;
       setViewState(VIEW_STATES.LIST);
+      sceneRef.current = null;
+      setScene(null);
     }
   }, [isScanning]);
 

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
 import { ShuffleItem } from '@/types/clip';
-import { getAllVideos } from '@/db/videos';
+import { getAllVideosWithoutThumbnails } from '@/db/videos';
 import { getAllClips } from '@/db/clips';
 import { getVideoMediaSource, VideoMediaSource } from '@/services/fileSystem/index';
 import { useDirectory } from '@/hooks/useDirectory';
@@ -67,7 +67,50 @@ function regenerateRandomItems(items: ShuffleItem[]): ShuffleItem[] {
   return items.map((item) => (item.isRandomVideo ? createRandomVideoItem(item.video) : item));
 }
 
-export const ClipsPage: React.FC = () => {
+/**
+ * 对比两份片段流数据是否完全一致，用于在页面切回静默校验时跳过无效状态更新与重渲染
+ * @param prev 旧片段项列表
+ * @param next 新片段项列表
+ */
+function areShuffleItemsEqual(prev: ShuffleItem[], next: ShuffleItem[]): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      Boolean(a.isRandomVideo) !== Boolean(b.isRandomVideo) ||
+      a.clip.id !== b.clip.id ||
+      a.clip.videoId !== b.clip.videoId ||
+      a.clip.startTime !== b.clip.startTime ||
+      a.clip.endTime !== b.clip.endTime ||
+      a.clip.updatedAt !== b.clip.updatedAt ||
+      a.video.id !== b.video.id ||
+      a.video.name !== b.video.name ||
+      a.video.folderName !== b.video.folderName ||
+      a.video.fileName !== b.video.fileName ||
+      a.video.duration !== b.video.duration ||
+      a.video.category !== b.video.category ||
+      a.video.actor !== b.video.actor ||
+      a.video.updatedAt !== b.video.updatedAt
+    ) {
+      return false;
+    }
+    const tagsA = a.clip.tags ?? [];
+    const tagsB = b.clip.tags ?? [];
+    if (tagsA.length !== tagsB.length) return false;
+    for (let j = 0; j < tagsA.length; j++) {
+      if (tagsA[j] !== tagsB[j]) return false;
+    }
+  }
+  return true;
+}
+
+interface ClipsPageProps {
+  /** 页面当前是否处于激活可见态（用于保活容器切走静默与切回同步） */
+  isVisible?: boolean;
+}
+
+export const ClipsPage: React.FC<ClipsPageProps> = ({ isVisible = true }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { directoryRef, directoryHandle, isScanning, isHandleRestoring, hasDirectoryPermission } =
@@ -312,7 +355,7 @@ export const ClipsPage: React.FC = () => {
       try {
         const [allClips, allVideos] = await Promise.all([
           clipsRandomVideoMode && !prevHasPendingClip ? Promise.resolve([]) : getAllClips(),
-          getAllVideos(),
+          getAllVideosWithoutThumbnails(),
         ]);
         if (!active) return;
 
@@ -447,8 +490,12 @@ export const ClipsPage: React.FC = () => {
           }
         }
 
-        setFeedMode(currentFeedMode);
-        setAllItems(items);
+        if (latestState.feedMode !== currentFeedMode) {
+          setFeedMode(currentFeedMode);
+        }
+        if (!areShuffleItemsEqual(latestState.allItems, items)) {
+          setAllItems(items);
+        }
       } catch (err) {
         console.error('Error loading clips feed:', err);
       } finally {
@@ -459,7 +506,10 @@ export const ClipsPage: React.FC = () => {
     }
 
     if (!isScanning && activeDirectory && hasDirectoryPermission) {
-      loadData();
+      // 页面保活隐藏时暂缓后台加载，待切回可见时再静默同步最新数据
+      if (isVisible) {
+        loadData();
+      }
     } else if (!isHandleRestoring && (!activeDirectory || !hasDirectoryPermission)) {
       setTotalVideoCount(0);
       setIsLoading(false);
@@ -477,6 +527,7 @@ export const ClipsPage: React.FC = () => {
     hasDirectoryPermission,
     isHandleRestoring,
     isScanning,
+    isVisible,
     markPlayClipHandled,
     markReshuffleHandled,
     pendingClipRequestId,
@@ -907,6 +958,7 @@ export const ClipsPage: React.FC = () => {
             loadMediaSource={loadVideoSource}
             initialIndex={initialFeedPosition.index}
             initialTime={initialFeedPosition.time}
+            isVisible={isVisible}
             onCurrentTimeChange={handleCurrentTimeChange}
             onCurrentClipChange={handleCurrentClipChange}
             onRefresh={handleRefreshAndRewatch}

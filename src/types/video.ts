@@ -9,7 +9,7 @@ export interface Video {
   folderName: string; // 相对根目录的 POSIX 路径，根目录平铺视频为空字符串 ""
   fileName: string;
   duration: number;
-  thumbnail?: Blob; // 在 IndexedDB 中以 Blob 形式存储
+  thumbnail?: Blob; // 运行态内存 Blob（写入 IndexedDB 时转为 ArrayBuffer + MIME，避免 WKWebView Blob 存储缺陷）
   category?: string;
   actor?: string;
   description?: string;
