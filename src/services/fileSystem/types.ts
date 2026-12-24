@@ -14,9 +14,17 @@ export interface VideoMediaSource {
 }
 
 export interface ScanProgress {
-  totalFolders: number;
-  currentFolderIndex: number;
-  currentFolderName: string;
+  totalItems: number;
+  currentIndex: number;
+  currentName: string;
+}
+
+export interface VideoMetadataPatch {
+  name: string;
+  category?: string;
+  actor?: string;
+  description?: string;
+  links?: VideoLink[];
 }
 
 export interface IFileSystemAdapter {
@@ -62,72 +70,42 @@ export interface IFileSystemAdapter {
   ): Promise<VideoMediaSource>;
 
   /**
-   * 获取图片 Blob
+   * 计算指定视频文件的轻量内容指纹（头 64KB + 尾 64KB + 文件大小）
    */
-  getImageBlob(target: DirectoryRef, folderName: string, fileName: string): Promise<Blob | null>;
-
-  /**
-   * 读取 data.json 元数据
-   */
-  getDataJson(
+  computeVideoFingerprint(
     target: DirectoryRef,
     folderName: string,
-    fileName?: string
-  ): Promise<Record<string, unknown> | null>;
+    fileName: string
+  ): Promise<string>;
 
   /**
-   * 写入 data.json 元数据
+   * 同步视频片段列表至 .tikclip/library.json
    */
-  saveDataJson(
+  syncVideoClips(target: DirectoryRef, video: Video, clips: Clip[]): Promise<void>;
+
+  /**
+   * 更新视频元数据（名称、类别、演员、描述、链接）至 .tikclip/library.json
+   */
+  updateVideoMetadata(
     target: DirectoryRef,
-    folderName: string,
-    data: Record<string, unknown>,
-    fileName?: string
+    video: Video,
+    metadata: VideoMetadataPatch
   ): Promise<void>;
 
   /**
-   * 同步视频片段列表与信息至 data.json
+   * 标记视频隐藏至 .tikclip/library.json
    */
-  syncVideoClipsToDataJson(
-    target: DirectoryRef,
-    video: Pick<Video, 'folderName' | 'name' | 'category'>,
-    clips: Clip[]
-  ): Promise<void>;
+  hideVideo(target: DirectoryRef, video: Video): Promise<void>;
 
   /**
-   * 更新视频名称至 data.json
-   */
-  updateVideoNameInDataJson(target: DirectoryRef, folderName: string, name: string): Promise<void>;
-
-  /**
-   * 更新视频元数据（名称、类别、演员、描述、链接）至 data.json
-   */
-  updateVideoMetadataInDataJson(
-    target: DirectoryRef,
-    folderName: string,
-    metadata: {
-      name: string;
-      category?: string;
-      actor?: string;
-      description?: string;
-      links?: VideoLink[];
-    }
-  ): Promise<void>;
-
-  /**
-   * 标记视频隐藏至 data.json
-   */
-  hideVideoInDataJson(target: DirectoryRef, folderName: string): Promise<void>;
-
-  /**
-   * 扫描目录中的视频并生成缩略图与索引
+   * 递归扫描根目录及其所有子目录中的视频并同步至本地数据库
    */
   scanVideos(target: DirectoryRef, onProgress?: (progress: ScanProgress) => void): Promise<Video[]>;
 
   /**
-   * 增量扫描指定的子文件夹列表，仅更新变动视频，避免全库重扫
+   * 增量扫描指定的相对目录列表（支持根目录 "" 与多级相对目录），仅更新变动视频
    * @param target 根目录引用
-   * @param folderNames 发生变动的一级子文件夹名称列表
+   * @param relativeDirs 发生变动的相对目录路径列表
    */
-  scanFolders(target: DirectoryRef, folderNames: string[]): Promise<boolean>;
+  scanFolders(target: DirectoryRef, relativeDirs: string[]): Promise<boolean>;
 }

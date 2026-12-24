@@ -22,7 +22,7 @@ src/
 ├── app/            # 入口与路由 (App.tsx, router.tsx)
 ├── pages/          # 顶层页面 (ClipsPage, VideosPage, VideoDetailPage, CoverflowPage)
 ├── components/     # UI 组件 (video/, clip/, coverflow/three/, layout/, settings/, updater/)
-├── services/       # 核心服务 (fileSystem/ 双端抽象, videoScanner, thumbnail, progressThumbnailCache, shuffle)
+├── services/       # 核心服务 (fileSystem/ 双端抽象与递归扫描/指纹追踪/library.json 持久化, thumbnail, progressThumbnailCache, shuffle)
 ├── stores/         # Zustand 运行态状态 (playerStore, clipsFeedStore, appStore, settingsStore, updaterStore)
 ├── db/             # Dexie 表结构与 CRUD (videos, clips, settings)
 ├── hooks/          # 通用与业务 Hooks
@@ -40,8 +40,9 @@ src-tauri/src/
 
 1. **双端隔离与文件访问**：所有本地文件读写必须通过 `src/services/fileSystem/` 抽象层，不得在业务层散落平台分支；桌面端专属功能（`TitleBar`、文件监听、应用内更新）需在 Web 端安全降级或隐藏。
 2. **目录与持久化契约**：
-   - 每个视频独占一个子目录，同目录下存放可选封面图与 `data.json`（持久化视频元数据与片段，重扫时可自动恢复）。
-   - 扫描基于 `data.json`/封面/视频的 `mtime` 与 `size` 做增量比对，无实质变更不重写 Dexie；修改 `data.json` 等文件写入时需配合写入抑制机制，避免触发桌面端 `app://fs-changed` 同步回环。
+   - 支持根目录视频平铺、单/多视频子目录及多级嵌套目录混合扫描（`folderName` 为相对根目录的 POSIX 路径，根目录为 `""`）；封面优先匹配同名图片，仅非根目录的单视频独占子目录兜底匹配 `cover.*` 或首图。
+   - 全库视频元数据、隐藏标记、片段与轻量文件指纹（头尾 64KB + 文件大小）集中原子持久化于根目录 `.tikclip/library.json`（含 `library.backup.json` 自动轮转备份）；文件重命名或跨目录移动时自动按指纹重绑并无损保留片段。
+   - 扫描基于视频/封面的 `mtime` 与 `size` 做增量比对，无实质变更不重写 Dexie；写入 `.tikclip/library.json` 配合写入抑制窗口，避免触发桌面端 `app://fs-changed` 同步回环。
    - 持久化数据归 Dexie，运行态归 Zustand；影响首屏渲染的关键设置（如主题、侧边栏配置、封面比例）需同步双写 `localStorage` 与 Dexie。
 3. **媒体流与性能红线**：
    - Web 端按 `videoId` 复用共享 LRU ObjectURL；Tauri 端 `stream://` 保持 `Cache-Control: no-store` 避免 WebView 二次缓存。

@@ -29,7 +29,7 @@ import {
 } from '@/components/coverflow/types';
 import { parseTagList } from '@/utils/common';
 import { navigateToVideoDetail } from '@/utils/videoTransition';
-import { getVideoMediaSource } from '@/services/fileSystem/index';
+import { getVideoDisplayTitle, getVideoMediaSource } from '@/services/fileSystem/index';
 
 interface CoverflowPageProps {
   isVisible?: boolean;
@@ -236,7 +236,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
 
         return {
           id: video.id,
-          title: video.name || video.folderName,
+          title: getVideoDisplayTitle(video),
           textureUrl,
           category: video.category,
           actor: video.actor,
@@ -275,7 +275,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
             cur.video.updatedAt !== v.updatedAt ||
             cur.video.duration !== v.duration ||
             cur.video.clipsCount !== v.clipsCount ||
-            cur.title !== (v.name || v.folderName) ||
+            cur.title !== getVideoDisplayTitle(v) ||
             cur.category !== v.category ||
             cur.actor !== v.actor ||
             cur.description !== v.description ||
@@ -454,7 +454,7 @@ export const CoverflowPage: React.FC<CoverflowPageProps> = ({ isVisible = true }
           if (m.id === updatedVideo.id) {
             return {
               ...m,
-              title: updatedVideo.name || updatedVideo.folderName,
+              title: getVideoDisplayTitle(updatedVideo),
               category: updatedVideo.category,
               actor: updatedVideo.actor,
               description: updatedVideo.description,

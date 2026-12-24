@@ -10,7 +10,7 @@ import { useDirectory } from '@/hooks/useDirectory';
 import { Icon } from '@iconify/react';
 import { CloseButton, Dropdown, SearchField } from '@heroui/react';
 import { FilterSelect } from '@/components/general/FilterSelect';
-import { hideVideoInDataJson, isTauri, openPathInOs } from '@/services/fileSystem/index';
+import { hideVideo, isTauri, revealVideoInFileManager } from '@/services/fileSystem/index';
 import { ConfirmModal } from '@/components/general/ConfirmModal';
 import { VideoDetailsModal } from '@/components/video/VideoDetailsModal';
 import { cn } from '@/utils/cn';
@@ -337,14 +337,10 @@ export const VideosPage: React.FC = () => {
     return videos.find((v) => v.id === coverFlipSource.video.id) ?? coverFlipSource.video;
   }, [coverFlipSource, videos]);
 
-  // 在系统文件管理器中打开指定视频目录（仅桌面端可用）
+  // 在系统文件管理器中定位并高亮指定视频文件（仅桌面端可用）
   const handleRevealVideoInExplorer = useCallback(
     (targetVideo: Video) => {
-      const dirPath = activeDirectory?.path;
-      if (!dirPath) return;
-      const sep = dirPath.includes('\\') ? '\\' : '/';
-      const fullPath = `${dirPath.replace(/[\\/]+$/, '')}${sep}${targetVideo.folderName}`;
-      openPathInOs(fullPath);
+      revealVideoInFileManager(activeDirectory, targetVideo);
     },
     [activeDirectory]
   );
@@ -407,12 +403,12 @@ export const VideosPage: React.FC = () => {
     setVideos((prev) => prev.filter((v) => v.id !== video.id));
     removeCachedVideo(video.id);
 
-    // 写入 data.json hidden: true
+    // 写入 .tikclip/library.json hidden: true
     if (activeDirectory) {
       try {
-        await hideVideoInDataJson(activeDirectory, video.folderName);
+        await hideVideo(activeDirectory, video);
       } catch (err) {
-        console.warn('Failed to write hidden: true to data.json:', err);
+        console.warn('Failed to write hidden: true to library.json:', err);
       }
     }
 
@@ -618,11 +614,8 @@ export const VideosPage: React.FC = () => {
                                 // 隐藏视频
                                 setHideConfirmVideo(video);
                                 setIsShowHideConfirm(true);
-                              } else if (key === 'reveal' && activeDirectory?.path) {
-                                const dirPath = activeDirectory.path;
-                                const sep = dirPath.includes('\\') ? '\\' : '/';
-                                const fullPath = `${dirPath.replace(/[\\/]+$/, '')}${sep}${video.folderName}`;
-                                openPathInOs(fullPath);
+                              } else if (key === 'reveal') {
+                                revealVideoInFileManager(activeDirectory, video);
                               }
                             }}
                           >

@@ -1,14 +1,21 @@
 import { isTauri as checkTauri } from '@tauri-apps/api/core';
-import { IFileSystemAdapter, DirectoryRef, VideoMediaSource, ScanProgress } from './types';
+import {
+  IFileSystemAdapter,
+  DirectoryRef,
+  VideoMediaSource,
+  ScanProgress,
+  VideoMetadataPatch,
+} from './types';
 import { WebFileSystemAdapter } from './webAdapter';
-import { TauriFileSystemAdapter } from './tauriAdapter';
-import { Video, VideoLink } from '@/types/video';
+import { TauriFileSystemAdapter, joinNativePath } from './tauriAdapter';
+import { Video } from '@/types/video';
 import { Clip } from '@/types/clip';
 
 export * from './types';
 export { WebFileSystemAdapter } from './webAdapter';
 export { TauriFileSystemAdapter } from './tauriAdapter';
-export { isFolderRecentlySelfWritten } from './scanUtils';
+export { isLibraryRecentlySelfWritten } from './libraryStore';
+export { getVideoDisplayTitle } from './scanUtils';
 
 export function isTauri(): boolean {
   try {
@@ -27,9 +34,7 @@ export function isTauri(): boolean {
 const webAdapter = new WebFileSystemAdapter();
 const tauriAdapter = new TauriFileSystemAdapter();
 
-/**
- * 根据当前运行环境返回对应的文件系统适配器单例
- */
+// 根据当前运行环境返回对应的文件系统适配器单例
 export function getFileSystemAdapter(): IFileSystemAdapter {
   return isTauri() ? tauriAdapter : webAdapter;
 }
@@ -45,48 +50,44 @@ export const fileSystemAdapter: IFileSystemAdapter = new Proxy({} as IFileSystem
   },
 });
 
-// ==================== 向下兼容与通用便捷方法 ====================
-
-/**
- * 在系统文件资源管理器/访达中定位并选中文件或目录（桌面端支持）
- */
-export async function revealInFileManager(targetPath: string): Promise<boolean> {
-  if (!isTauri() || !targetPath) return false;
-  try {
-    const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
-    await revealItemInDir(targetPath);
-    return true;
-  } catch (err) {
-    console.warn('Failed to reveal item in file manager:', err);
-    return false;
-  }
+function toDirectoryRef(target: DirectoryRef | FileSystemDirectoryHandle): DirectoryRef {
+  return typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
+    ? {
+        name: (target as FileSystemDirectoryHandle).name,
+        handle: target as FileSystemDirectoryHandle,
+      }
+    : (target as DirectoryRef);
 }
 
 /**
- * 在操作系统中直接打开文件或目录
- * @param targetPath 目标文件或目录绝对路径
+ * 在系统文件资源管理器/访达中定位并高亮选中目标视频文件（仅桌面端支持）
+ * @param target 根目录引用
+ * @param video 目标视频（支持根目录平铺与任意深层子目录）
  */
-export async function openPathInOs(targetPath: string): Promise<boolean> {
-  if (!isTauri() || !targetPath) return false;
-  const isWindows = targetPath.includes('\\') || /^[a-zA-Z]:/.test(targetPath);
-  const normalizedPath = isWindows ? targetPath.replace(/\//g, '\\') : targetPath;
+export async function revealVideoInFileManager(
+  target: DirectoryRef | null | undefined,
+  video: Pick<Video, 'folderName' | 'fileName'>
+): Promise<boolean> {
+  if (!isTauri() || !target?.path || !video.fileName) return false;
 
-  // 1. 优先调用 Tauri 原生 open_folder 命令（直接启动系统 Explorer/Finder 进入对应目录）
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('open_folder', { path: normalizedPath });
-    return true;
-  } catch (invokeErr) {
-    console.warn('Native open_folder command failed, trying plugin-opener:', invokeErr);
-  }
+  const fullFilePath = joinNativePath(target.path, video.folderName, video.fileName);
 
-  // 2. 备选使用 @tauri-apps/plugin-opener 的 openPath
+  // 1. 优先使用 @tauri-apps/plugin-opener 的 revealItemInDir 高亮选中文件
   try {
-    const { openPath } = await import('@tauri-apps/plugin-opener');
-    await openPath(normalizedPath);
+    const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+    await revealItemInDir(fullFilePath);
     return true;
   } catch (err) {
-    console.error('Failed to open path in OS:', err);
+    console.warn('plugin-opener revealItemInDir failed, trying native reveal_in_explorer:', err);
+  }
+
+  // 2. 备选调用原生 Rust reveal_in_explorer 命令
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('reveal_in_explorer', { path: fullFilePath });
+    return true;
+  } catch (err) {
+    console.error('Failed to reveal video in file manager:', err);
     return false;
   }
 }
@@ -128,47 +129,29 @@ export async function promptDirectoryPicker(
   return fileSystemAdapter.selectDirectory(defaultRef);
 }
 
-function toDirectoryRef(target: DirectoryRef | FileSystemDirectoryHandle): DirectoryRef {
-  return typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-    ? {
-        name: (target as FileSystemDirectoryHandle).name,
-        handle: target as FileSystemDirectoryHandle,
-      }
-    : (target as DirectoryRef);
-}
-
-/**
- * 静默查询目录权限状态（无需用户手势，适合初始化检查）
- */
+// 静默查询目录权限状态（无需用户手势，适合初始化检查）
 export async function queryDirectoryPermission(
   target: DirectoryRef | FileSystemDirectoryHandle,
   mode: 'read' | 'readwrite' = 'read'
 ): Promise<boolean> {
-  const ref = toDirectoryRef(target);
-  return fileSystemAdapter.queryPermission(ref, mode);
+  return fileSystemAdapter.queryPermission(toDirectoryRef(target), mode);
 }
 
-/**
- * 请求目录读写权限（需由用户点击手势触发，调出浏览器授权弹窗）
- */
+// 请求目录读写权限（需由用户点击手势触发，调出浏览器授权弹窗）
 export async function requestDirectoryPermission(
   target: DirectoryRef | FileSystemDirectoryHandle,
   mode: 'read' | 'readwrite' = 'readwrite'
 ): Promise<boolean> {
-  const ref = toDirectoryRef(target);
-  return fileSystemAdapter.requestPermission(ref, mode);
+  return fileSystemAdapter.requestPermission(toDirectoryRef(target), mode);
 }
 
-/**
- * 验证目录权限（兼容方法）
- */
+// 验证目录权限（兼容方法）
 export async function verifyDirectoryPermission(
   target: DirectoryRef | FileSystemDirectoryHandle,
   mode: 'read' | 'readwrite' = 'read',
   interactive = false
 ): Promise<boolean> {
-  const ref = toDirectoryRef(target);
-  return fileSystemAdapter.verifyPermission(ref, mode, interactive);
+  return fileSystemAdapter.verifyPermission(toDirectoryRef(target), mode, interactive);
 }
 
 export async function getVideoMediaSource(
@@ -176,158 +159,64 @@ export async function getVideoMediaSource(
   folderName: string,
   fileName: string
 ): Promise<VideoMediaSource> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.getVideoSource(ref, folderName, fileName);
-}
-
-export async function getImageBlobFromHandle(
-  target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string,
-  fileName: string
-): Promise<Blob | null> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.getImageBlob(ref, folderName, fileName);
-}
-
-export async function getDataJsonFromHandle(
-  target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string,
-  fileName = 'data.json'
-): Promise<Record<string, unknown> | null> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.getDataJson(ref, folderName, fileName);
-}
-
-export async function saveVideoDataJson(
-  target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string,
-  data: Record<string, unknown>,
-  fileName = 'data.json'
-): Promise<void> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.saveDataJson(ref, folderName, data, fileName);
-}
-
-export async function syncVideoClipsToDataJson(
-  target: DirectoryRef | FileSystemDirectoryHandle,
-  video: Pick<Video, 'folderName' | 'name' | 'category'>,
-  clips: Clip[]
-): Promise<void> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.syncVideoClipsToDataJson(ref, video, clips);
-}
-
-export async function updateVideoNameInDataJson(
-  target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string,
-  name: string
-): Promise<void> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.updateVideoNameInDataJson(ref, folderName, name);
+  return fileSystemAdapter.getVideoSource(toDirectoryRef(target), folderName, fileName);
 }
 
 /**
- * 更新视频元数据（名称、类别、演员、描述、链接）至 data.json
- * @param target 目录引用或目录句柄
- * @param folderName 视频所属子文件夹名称
- * @param metadata 视频元数据
+ * 同步视频片段列表至根目录 .tikclip/library.json
+ * @param target 根目录引用或句柄
+ * @param video 目标视频
+ * @param clips 最新片段列表
  */
-export async function updateVideoMetadataInDataJson(
+export async function syncVideoClips(
   target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string,
-  metadata: {
-    name: string;
-    category?: string;
-    actor?: string;
-    description?: string;
-    links?: VideoLink[];
-  }
+  video: Video,
+  clips: Clip[]
 ): Promise<void> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
-
-  return fileSystemAdapter.updateVideoMetadataInDataJson(ref, folderName, metadata);
+  return fileSystemAdapter.syncVideoClips(toDirectoryRef(target), video, clips);
 }
 
-export async function hideVideoInDataJson(
+/**
+ * 更新视频元数据（名称、类别、演员、描述、链接）至根目录 .tikclip/library.json
+ * @param target 根目录引用或句柄
+ * @param video 目标视频
+ * @param metadata 视频元数据
+ */
+export async function updateVideoMetadata(
   target: DirectoryRef | FileSystemDirectoryHandle,
-  folderName: string
+  video: Video,
+  metadata: VideoMetadataPatch
 ): Promise<void> {
-  const ref: DirectoryRef =
-    typeof (target as FileSystemDirectoryHandle).getFileHandle === 'function'
-      ? {
-          name: (target as FileSystemDirectoryHandle).name,
-          handle: target as FileSystemDirectoryHandle,
-        }
-      : (target as DirectoryRef);
+  return fileSystemAdapter.updateVideoMetadata(toDirectoryRef(target), video, metadata);
+}
 
-  return fileSystemAdapter.hideVideoInDataJson(ref, folderName);
+/**
+ * 在根目录 .tikclip/library.json 中将指定视频标记为隐藏
+ * @param target 根目录引用或句柄
+ * @param video 目标视频
+ */
+export async function hideVideo(
+  target: DirectoryRef | FileSystemDirectoryHandle,
+  video: Video
+): Promise<void> {
+  return fileSystemAdapter.hideVideo(toDirectoryRef(target), video);
 }
 
 export async function scanVideoDirectory(
   target: DirectoryRef | FileSystemDirectoryHandle,
   onProgress?: (progress: ScanProgress) => void
 ): Promise<Video[]> {
-  const ref = toDirectoryRef(target);
-  return fileSystemAdapter.scanVideos(ref, onProgress);
+  return fileSystemAdapter.scanVideos(toDirectoryRef(target), onProgress);
 }
 
 /**
- * 增量扫描指定子文件夹列表
+ * 增量扫描指定的相对目录列表（支持根目录 "" 与多级子目录）
  * @param target 根目录引用或句柄
- * @param folderNames 发生变动的一级子文件夹名称列表
+ * @param relativeDirs 发生变动的相对目录路径列表
  */
 export async function scanVideoFolders(
   target: DirectoryRef | FileSystemDirectoryHandle,
-  folderNames: string[]
+  relativeDirs: string[]
 ): Promise<boolean> {
-  const ref = toDirectoryRef(target);
-  return fileSystemAdapter.scanFolders(ref, folderNames);
+  return fileSystemAdapter.scanFolders(toDirectoryRef(target), relativeDirs);
 }

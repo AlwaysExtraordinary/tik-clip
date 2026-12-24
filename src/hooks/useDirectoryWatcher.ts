@@ -3,19 +3,20 @@ import {
   isTauri,
   scanVideoDirectory,
   scanVideoFolders,
-  isFolderRecentlySelfWritten,
+  isLibraryRecentlySelfWritten,
 } from '@/services/fileSystem/index';
 import { useAppStore } from '@/stores/appStore';
 import { useDirectory } from '@/hooks/useDirectory';
 
 interface FsChangedPayload {
-  folders?: string[];
+  dirs?: string[];
   fullRescan?: boolean;
+  libraryChanged?: boolean;
 }
 
 /**
  * 桌面端原生文件系统变动监听与文件夹拖拽导入 Hook
- * 1. 当视频库外部发生文件增删改时，过滤应用自身写入并按受影响子目录串行增量同步；
+ * 1. 当视频库外部发生文件增删改或 .tikclip/library.json 外部变更时，串行增量同步；
  * 2. 支持将系统文件夹直接拖入应用窗口无缝切换视频库。
  */
 export function useDirectoryWatcher() {
@@ -33,7 +34,7 @@ export function useDirectoryWatcher() {
     let isMounted = true;
     let isProcessing = false;
     let pendingFullRescan = false;
-    const pendingFolders = new Set<string>();
+    const pendingDirs = new Set<string>();
 
     // 串行消费积压的目录变动队列，杜绝并发重复扫描
     const flushPendingChanges = async () => {
@@ -41,7 +42,7 @@ export function useDirectoryWatcher() {
       isProcessing = true;
 
       try {
-        while (isMounted && (pendingFullRescan || pendingFolders.size > 0)) {
+        while (isMounted && (pendingFullRescan || pendingDirs.size > 0)) {
           // 若当前正在执行手动全量扫描，暂缓至结束后再处理
           if (useAppStore.getState().isScanning) {
             break;
@@ -50,21 +51,23 @@ export function useDirectoryWatcher() {
           const currentDir = useAppStore.getState().directoryRef;
           if (!currentDir) {
             pendingFullRescan = false;
-            pendingFolders.clear();
+            pendingDirs.clear();
             break;
           }
 
           const doFull = pendingFullRescan;
-          const foldersBatch = Array.from(pendingFolders);
+          const dirsBatch = Array.from(pendingDirs);
           pendingFullRescan = false;
-          pendingFolders.clear();
+          pendingDirs.clear();
 
           if (doFull) {
-            console.info('[Watcher] Root change detected, performing incremental full rescan...');
+            console.info(
+              '[Watcher] Library change detected, performing incremental full rescan...'
+            );
             await scanVideoDirectory(currentDir);
-          } else if (foldersBatch.length > 0) {
-            console.info('[Watcher] Subfolder changes detected, syncing:', foldersBatch);
-            await scanVideoFolders(currentDir, foldersBatch);
+          } else if (dirsBatch.length > 0) {
+            console.info('[Watcher] Directory changes detected, syncing:', dirsBatch);
+            await scanVideoFolders(currentDir, dirsBatch);
           }
         }
       } catch (err) {
@@ -89,17 +92,22 @@ export function useDirectoryWatcher() {
           const payload = event.payload;
           if (!payload || payload.fullRescan) {
             pendingFullRescan = true;
-            pendingFolders.clear();
-          } else if (Array.isArray(payload.folders)) {
-            for (const folder of payload.folders) {
-              // 过滤应用自身刚写入 data.json 触发的回环事件
-              if (!isFolderRecentlySelfWritten(folder)) {
-                pendingFolders.add(folder);
+            pendingDirs.clear();
+          } else {
+            // 仅当 .tikclip/library.json 被外部手动修改时触发增量同步，忽略应用自身写入回环
+            if (payload.libraryChanged && !isLibraryRecentlySelfWritten()) {
+              pendingFullRescan = true;
+              pendingDirs.clear();
+            } else if (Array.isArray(payload.dirs)) {
+              for (const dir of payload.dirs) {
+                if (typeof dir === 'string') {
+                  pendingDirs.add(dir);
+                }
               }
             }
           }
 
-          if (pendingFullRescan || pendingFolders.size > 0) {
+          if (pendingFullRescan || pendingDirs.size > 0) {
             await flushPendingChanges();
           }
         });
@@ -113,7 +121,7 @@ export function useDirectoryWatcher() {
     return () => {
       isMounted = false;
       pendingFullRescan = false;
-      pendingFolders.clear();
+      pendingDirs.clear();
       if (unlistenFn) {
         unlistenFn();
       }

@@ -8,9 +8,9 @@ import { getVideoById } from '@/db/videos';
 import { getClipsByVideoId, saveClip, deleteClip } from '@/db/clips';
 import {
   getVideoMediaSource,
-  syncVideoClipsToDataJson,
+  syncVideoClips,
   isTauri,
-  openPathInOs,
+  revealVideoInFileManager,
 } from '@/services/fileSystem/index';
 import { generateClipId } from '@/utils/id';
 import { useDirectory } from '@/hooks/useDirectory';
@@ -269,12 +269,12 @@ export const VideoDetailPage: React.FC = () => {
       const updatedList = await getClipsByVideoId(videoId);
       setClips(updatedList);
 
-      // 同步持久化至当前视频子目录的 data.json
+      // 同步持久化至根目录 .tikclip/library.json
       if (activeDirectory) {
         try {
-          await syncVideoClipsToDataJson(activeDirectory, video, updatedList);
+          await syncVideoClips(activeDirectory, video, updatedList);
         } catch (syncErr) {
-          console.warn('Failed to sync clips to data.json on save:', syncErr);
+          console.warn('Failed to sync clips to library.json on save:', syncErr);
         }
       }
 
@@ -293,12 +293,12 @@ export const VideoDetailPage: React.FC = () => {
       const updatedList = await getClipsByVideoId(videoId);
       setClips(updatedList);
 
-      // 同步持久化至当前视频子目录的 data.json
+      // 同步持久化至根目录 .tikclip/library.json
       if (activeDirectory) {
         try {
-          await syncVideoClipsToDataJson(activeDirectory, video, updatedList);
+          await syncVideoClips(activeDirectory, video, updatedList);
         } catch (syncErr) {
-          console.warn('Failed to sync clips to data.json on delete:', syncErr);
+          console.warn('Failed to sync clips to library.json on delete:', syncErr);
         }
       }
     } catch (err) {
@@ -454,11 +454,7 @@ export const VideoDetailPage: React.FC = () => {
             onRevealInExplorer={
               isTauri() && activeDirectory?.path
                 ? () => {
-                    const dirPath = activeDirectory.path;
-                    if (!dirPath) return;
-                    const sep = dirPath.includes('\\') ? '\\' : '/';
-                    const fullPath = `${dirPath.replace(/[\\/]+$/, '')}${sep}${video.folderName}`;
-                    openPathInOs(fullPath);
+                    revealVideoInFileManager(activeDirectory, video);
                   }
                 : undefined
             }

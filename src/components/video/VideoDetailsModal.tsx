@@ -4,7 +4,7 @@ import { Modal, Input, TextArea, Button, useOverlayState, ComboBox, ListBox } fr
 import { Icon } from '@iconify/react';
 import { Video, VideoLink } from '@/types/video';
 import { db } from '@/db/database';
-import { updateVideoMetadataInDataJson } from '@/services/fileSystem/index';
+import { updateVideoMetadata } from '@/services/fileSystem/index';
 import { DirectoryRef } from '@/services/fileSystem/types';
 
 interface VideoDetailsModalProps {
@@ -17,7 +17,7 @@ interface VideoDetailsModalProps {
 
 /**
  * 视频详细信息编辑弹窗组件
- * 原生使用 HeroUI 组件实现，支持编辑名称、类别、演员与描述并持久化至 data.json 与 IndexedDB
+ * 原生使用 HeroUI 组件实现，支持编辑名称、类别、演员与描述并持久化至 .tikclip/library.json 与 IndexedDB
  */
 export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
   isOpen,
@@ -239,10 +239,10 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
     };
 
     try {
-      // 1. 同步保存至子目录下的 data.json 文件
+      // 1. 同步保存至根目录 .tikclip/library.json
       if (activeDirectory) {
         try {
-          await updateVideoMetadataInDataJson(activeDirectory, video.folderName, {
+          await updateVideoMetadata(activeDirectory, video, {
             name: trimmedName,
             category: trimmedCategory,
             actor: trimmedActor,
@@ -250,7 +250,7 @@ export const VideoDetailsModal: React.FC<VideoDetailsModalProps> = ({
             links: validLinks,
           });
         } catch (err) {
-          console.warn('Failed to update data.json on metadata edit:', err);
+          console.warn('Failed to update library.json on metadata edit:', err);
         }
       }
 

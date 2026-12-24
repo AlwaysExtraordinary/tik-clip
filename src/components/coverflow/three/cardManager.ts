@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { Video } from '@/types/video';
+import { getVideoDisplayTitle } from '@/services/fileSystem/index';
 import {
   CoverflowCardMetrics,
   DEFAULT_COVER_ASPECT_RATIO,
@@ -36,7 +37,9 @@ export class CardManager {
   private reflectionBaseOpacity: number = REFLECTION_CONFIG.opacityDark;
   private blurCovers = false;
 
-  constructor(initialMetrics: CoverflowCardMetrics = getCoverflowCardMetrics(DEFAULT_COVER_ASPECT_RATIO)) {
+  constructor(
+    initialMetrics: CoverflowCardMetrics = getCoverflowCardMetrics(DEFAULT_COVER_ASPECT_RATIO)
+  ) {
     this.cardMetrics = initialMetrics;
     this.initGeometryAndMaterials();
   }
@@ -368,10 +371,7 @@ export class CardManager {
    * @param renderer Three.js WebGLRenderer 实例
    * @returns 本次是否实际执行了上传
    */
-  public preuploadMeshTextures(
-    mesh: CardMesh | undefined,
-    renderer: THREE.WebGLRenderer
-  ): boolean {
+  public preuploadMeshTextures(mesh: CardMesh | undefined, renderer: THREE.WebGLRenderer): boolean {
     if (!mesh || mesh.texturesUploaded) return false;
 
     const uploadFromMaterials = (mats: THREE.Material[] | THREE.Material) => {
@@ -401,7 +401,7 @@ export class CardManager {
   public updateMovie(updatedVideo: Video): void {
     const movie = this.movies.find((m) => m.id === updatedVideo.id);
     if (movie) {
-      movie.title = updatedVideo.name || updatedVideo.folderName;
+      movie.title = getVideoDisplayTitle(updatedVideo);
       movie.category = updatedVideo.category;
       movie.actor = updatedVideo.actor;
       movie.description = updatedVideo.description;
@@ -412,7 +412,7 @@ export class CardManager {
     if (cachedMesh && cachedMesh.userData?.movie) {
       cachedMesh.userData.movie = {
         ...cachedMesh.userData.movie,
-        title: updatedVideo.name || updatedVideo.folderName,
+        title: getVideoDisplayTitle(updatedVideo),
         category: updatedVideo.category,
         actor: updatedVideo.actor,
         description: updatedVideo.description,

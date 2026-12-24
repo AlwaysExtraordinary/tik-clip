@@ -1,185 +1,130 @@
 import { Video, VideoLink } from '@/types/video';
 import { Clip } from '@/types/clip';
 import { db } from '@/db/database';
-import { generateClipId } from '@/utils/id';
 
 export const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.mkv'];
 export const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
 
-/** 应用自身写入 data.json 的静默抑制窗口（毫秒），防止触发无意义的 Watcher 扫描 */
-const SELF_WRITE_SUPPRESS_MS = 3000;
+// 递归扫描时自动跳过的系统/无关目录名（小写）
+export const IGNORED_DIR_NAMES = new Set([
+  'node_modules',
+  '@eadir',
+  '$recycle.bin',
+  'system volume information',
+  '__macosx',
+]);
 
-/** 记录近期由应用自身写入过的子文件夹名称及其静默截止时间戳 */
-const selfWriteExpiryMap = new Map<string, number>();
+// 规范化相对目录路径为 POSIX 风格（根目录返回 ""）
+export function normalizeRelativeDir(dir: string): string {
+  return dir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
 
 /**
- * 标记指定子目录刚由应用自身执行了写入操作，短暂抑制文件监听器回环触发
- * @param folderName 子文件夹名称
- * @param ttlMs 抑制有效时长（毫秒）
+ * 拼接视频相对根目录的 POSIX 路径
+ * @param folderName 相对目录路径（根目录为 ""）
+ * @param fileName 视频文件名
  */
-export function markFolderSelfWritten(folderName: string, ttlMs = SELF_WRITE_SUPPRESS_MS): void {
-  const now = Date.now();
-  selfWriteExpiryMap.set(folderName, now + ttlMs);
+export function buildRelativeVideoPath(folderName: string, fileName: string): string {
+  const cleanDir = normalizeRelativeDir(folderName);
+  const cleanFile = fileName.replace(/^[\\/]+/, '');
+  return cleanDir ? `${cleanDir}/${cleanFile}` : cleanFile;
+}
 
-  // 顺手清理已过期条目，防止 Map 无限增长
-  if (selfWriteExpiryMap.size > 32) {
-    for (const [key, expiry] of selfWriteExpiryMap.entries()) {
-      if (expiry <= now) {
-        selfWriteExpiryMap.delete(key);
-      }
+// 去除文件扩展名
+export function stripFileExtension(fileName: string): string {
+  const lastDot = fileName.lastIndexOf('.');
+  if (lastDot <= 0) return fileName;
+  return fileName.slice(0, lastDot);
+}
+
+// 获取相对目录路径的末级目录名
+export function getLastPathSegment(relativeDir: string): string {
+  const normalized = normalizeRelativeDir(relativeDir);
+  if (!normalized) return '';
+  const parts = normalized.split('/');
+  return parts[parts.length - 1] || '';
+}
+
+// 判断目录名是否应在扫描时忽略
+export function shouldIgnoreDirectoryName(name: string): boolean {
+  if (!name || name.startsWith('.')) return true;
+  return IGNORED_DIR_NAMES.has(name.toLowerCase());
+}
+
+// 判断文件名是否为受支持的视频文件
+export function isVideoFileName(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+// 判断文件名是否为受支持的图片文件
+export function isImageFileName(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+// 统一获取视频展示标题（兼容根目录平铺视频 folderName 为空的情况）
+export function getVideoDisplayTitle(
+  video: Pick<Video, 'name' | 'folderName' | 'fileName'>
+): string {
+  return (
+    video.name ||
+    getLastPathSegment(video.folderName) ||
+    stripFileExtension(video.fileName) ||
+    video.fileName
+  );
+}
+
+/**
+ * 为指定视频匹配同目录封面图片：
+ * 1. 全场景优先同名封面（<stem>.* / <stem>-poster.* / <stem>-thumb.* / <stem>-cover.*）
+ * 2. 仅当非根目录且目录内独占单个视频时，兜底匹配 cover.* 或目录内首张图片
+ * @param videoFileName 视频文件名
+ * @param imageNames 同目录下全部图片文件名列表
+ * @param isExclusiveSubdir 是否为非根目录的单视频独占子目录
+ */
+export function findMatchingCover(
+  videoFileName: string,
+  imageNames: string[],
+  isExclusiveSubdir: boolean
+): string | null {
+  if (imageNames.length === 0) return null;
+
+  const lowerToOriginal = new Map<string, string>();
+  const sortedImages = [...imageNames].sort((a, b) => a.localeCompare(b));
+  for (const img of sortedImages) {
+    lowerToOriginal.set(img.toLowerCase(), img);
+  }
+
+  const lowerStem = stripFileExtension(videoFileName).toLowerCase();
+  const stemCandidates = [
+    lowerStem,
+    `${lowerStem}-poster`,
+    `${lowerStem}-thumb`,
+    `${lowerStem}-cover`,
+  ];
+
+  // 1. 优先同名封面匹配
+  for (const prefix of stemCandidates) {
+    for (const ext of IMAGE_EXTENSIONS) {
+      const hit = lowerToOriginal.get(`${prefix}${ext}`);
+      if (hit) return hit;
     }
   }
+
+  // 2. 仅非根目录的单视频独占子目录才允许使用 cover.* 或目录内首图兜底
+  if (isExclusiveSubdir) {
+    for (const ext of IMAGE_EXTENSIONS) {
+      const hit = lowerToOriginal.get(`cover${ext}`);
+      if (hit) return hit;
+    }
+    return sortedImages[0] ?? null;
+  }
+
+  return null;
 }
 
-/**
- * 判断指定子目录是否处于应用自身写入的静默抑制窗口内
- * @param folderName 子文件夹名称
- */
-export function isFolderRecentlySelfWritten(folderName: string): boolean {
-  const expiry = selfWriteExpiryMap.get(folderName);
-  if (expiry === undefined) return false;
-  if (Date.now() <= expiry) {
-    return true;
-  }
-  selfWriteExpiryMap.delete(folderName);
-  return false;
-}
-
-export interface ParsedDataJsonResult {
-  hidden: boolean;
-  displayName?: string;
-  category?: string;
-  actor?: string;
-  description?: string;
-  links?: VideoLink[];
-  clips: Clip[] | null;
-}
-
-/**
- * 解析视频子目录下的 data.json 文本，提取元数据与片段列表
- * @param text data.json 原始字符串
- * @param videoId 对应视频 ID
- */
-export function parseDataJsonText(text: string, videoId: string): ParsedDataJsonResult {
-  const parsed = JSON.parse(text);
-  if (parsed.hidden === true) {
-    return { hidden: true, clips: null };
-  }
-
-  let displayName: string | undefined;
-  let category: string | undefined;
-  let actor: string | undefined;
-  let description: string | undefined;
-  let links: VideoLink[] | undefined;
-  let clips: Clip[] | null = null;
-
-  if (parsed.name && typeof parsed.name === 'string' && parsed.name.trim()) {
-    displayName = parsed.name.trim();
-  }
-
-  if (parsed.category && typeof parsed.category === 'string') {
-    category = parsed.category.trim();
-  } else if (Array.isArray(parsed.category)) {
-    category = parsed.category
-      .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-      .join(', ');
-  } else if (Array.isArray(parsed.categories)) {
-    category = parsed.categories
-      .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-      .join(', ');
-  } else if (typeof parsed.categories === 'string' && parsed.categories.trim()) {
-    category = parsed.categories.trim();
-  } else if (Array.isArray(parsed.genre)) {
-    category = parsed.genre
-      .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-      .join(', ');
-  } else if (typeof parsed.genre === 'string' && parsed.genre.trim()) {
-    category = parsed.genre.trim();
-  } else if (Array.isArray(parsed.genres)) {
-    category = parsed.genres
-      .filter((c: unknown): c is string => typeof c === 'string' && c.trim() !== '')
-      .join(', ');
-  } else if (typeof parsed.genres === 'string' && parsed.genres.trim()) {
-    category = parsed.genres.trim();
-  }
-
-  if (parsed.actor && typeof parsed.actor === 'string') {
-    actor = parsed.actor.trim();
-  } else if (Array.isArray(parsed.actors)) {
-    actor = parsed.actors
-      .filter((a: unknown): a is string => typeof a === 'string' && a.trim() !== '')
-      .join(', ');
-  } else if (typeof parsed.actors === 'string' && parsed.actors.trim()) {
-    actor = parsed.actors.trim();
-  }
-
-  if (parsed.description && typeof parsed.description === 'string') {
-    description = parsed.description.trim();
-  }
-
-  if (Array.isArray(parsed.links)) {
-    links = parsed.links
-      .filter(
-        (l: unknown) =>
-          typeof l === 'object' &&
-          l !== null &&
-          ((typeof (l as { title?: unknown }).title === 'string' &&
-            (l as { title: string }).title.trim()) ||
-            (typeof (l as { name?: unknown }).name === 'string' &&
-              (l as { name: string }).name.trim())) &&
-          typeof (l as { url?: unknown }).url === 'string' &&
-          (l as { url: string }).url.trim()
-      )
-      .map((l: Record<string, unknown>) => ({
-        title: String(l.title || l.name || '').trim(),
-        url: String(l.url || '').trim(),
-      }));
-  }
-
-  if (Array.isArray(parsed.clips)) {
-    clips = parsed.clips
-      .filter(
-        (c: unknown) =>
-          typeof c === 'object' &&
-          c !== null &&
-          'startTime' in c &&
-          'endTime' in c &&
-          typeof (c as { startTime: unknown }).startTime === 'number' &&
-          typeof (c as { endTime: unknown }).endTime === 'number' &&
-          !isNaN((c as { startTime: number }).startTime) &&
-          !isNaN((c as { endTime: number }).endTime)
-      )
-      .map((c: Record<string, unknown>) => ({
-        id: typeof c.id === 'string' && c.id ? c.id : generateClipId(),
-        videoId,
-        startTime: Number(c.startTime),
-        endTime: Number(c.endTime),
-        tags: Array.isArray(c.tags)
-          ? c.tags
-              .filter((t: unknown): t is string => typeof t === 'string' && t.trim() !== '')
-              .map((t: string) => t.trim())
-          : undefined,
-        createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now(),
-        updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now(),
-      }));
-  }
-
-  return {
-    hidden: false,
-    displayName,
-    category,
-    actor,
-    description,
-    links,
-    clips,
-  };
-}
-
-/**
- * 对比两份视频链接数组内容是否一致
- * @param a 链接数组 A
- * @param b 链接数组 B
- */
+// 对比两份视频链接数组内容是否一致
 function areLinksEqual(a?: VideoLink[], b?: VideoLink[]): boolean {
   const listA = a ?? [];
   const listB = b ?? [];
@@ -195,7 +140,7 @@ function areLinksEqual(a?: VideoLink[], b?: VideoLink[]): boolean {
 /**
  * 对比两份片段列表的核心内容是否一致（避免无变更时重复删写 db.clips）
  * @param existing 数据库中已有片段
- * @param incoming 来自 data.json 的片段
+ * @param incoming 来自 library.json 的片段
  */
 export function areClipsEqual(existing: Clip[], incoming: Clip[]): boolean {
   if (existing.length !== incoming.length) return false;
@@ -223,31 +168,31 @@ export function areClipsEqual(existing: Clip[], incoming: Clip[]): boolean {
 }
 
 /**
- * 仅当 data.json 中的片段集合与数据库不一致时执行事务更新，大幅减少 IndexedDB 写入放大
+ * 仅当 library.json 中的片段集合与数据库不一致时执行事务更新，减少 IndexedDB 写入放大
  * @param videoId 视频 ID
- * @param clipsFromDataJson 解析自 data.json 的片段列表（无 clips 字段时为 null）
+ * @param clipsFromManifest 解析自 library.json 的片段列表（无 clips 字段时为 null）
  */
 export async function syncClipsIfChanged(
   videoId: string,
-  clipsFromDataJson: Clip[] | null
+  clipsFromManifest: Clip[] | null
 ): Promise<number> {
-  if (clipsFromDataJson === null) {
+  if (clipsFromManifest === null) {
     return await db.clips.where('videoId').equals(videoId).count();
   }
 
   const existingClips = await db.clips.where('videoId').equals(videoId).toArray();
-  if (areClipsEqual(existingClips, clipsFromDataJson)) {
-    return clipsFromDataJson.length;
+  if (areClipsEqual(existingClips, clipsFromManifest)) {
+    return clipsFromManifest.length;
   }
 
   await db.transaction('rw', db.clips, async () => {
     await db.clips.where('videoId').equals(videoId).delete();
-    if (clipsFromDataJson.length > 0) {
-      await db.clips.bulkPut(clipsFromDataJson);
+    if (clipsFromManifest.length > 0) {
+      await db.clips.bulkPut(clipsFromManifest);
     }
   });
 
-  return clipsFromDataJson.length;
+  return clipsFromManifest.length;
 }
 
 /**
@@ -272,8 +217,7 @@ export function hasVideoChanged(existing: Video | undefined, candidate: Video): 
     existing.coverSize !== candidate.coverSize ||
     existing.videoLastModified !== candidate.videoLastModified ||
     existing.videoSize !== candidate.videoSize ||
-    existing.dataJsonLastModified !== candidate.dataJsonLastModified ||
-    existing.dataJsonSize !== candidate.dataJsonSize ||
+    existing.fingerprint !== candidate.fingerprint ||
     existing.thumbnail !== candidate.thumbnail ||
     !areLinksEqual(existing.links, candidate.links)
   );

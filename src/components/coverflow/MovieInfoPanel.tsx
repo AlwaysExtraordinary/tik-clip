@@ -6,7 +6,7 @@ import { CoverflowMovie } from './types';
 import { cn } from '@/utils/cn';
 import { parseTagList } from '@/utils/common';
 import { useAppStore } from '@/stores/appStore';
-import { isTauri, openPathInOs, openExternalUrl } from '@/services/fileSystem/index';
+import { isTauri, revealVideoInFileManager, openExternalUrl } from '@/services/fileSystem/index';
 import { Video } from '@/types/video';
 import { VideoDetailsModal } from '@/components/video/VideoDetailsModal';
 
@@ -20,7 +20,7 @@ interface MovieInfoPanelProps {
 
 /**
  * Coverflow 视频信息展示面板组件
- * 严格展示 data.json 已有的数据（名称、类别、演员、描述），并提供播放与翻页交互
+ * 严格展示 library.json 已有的数据（名称、类别、演员、描述），并提供播放与翻页交互
  */
 export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = memo(
   ({ movie, onPlay, onOpenFolder, onMovieUpdated, isHidden = false }) => {
@@ -36,17 +36,14 @@ export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = memo(
     );
     const canOpenFolder = isTauri() && Boolean(directoryRef?.path);
 
-    // 打开当前电影所在的本地文件夹
+    // 在文件管理器中定位并高亮当前电影视频文件
     const handleOpenFolder = () => {
       if (onOpenFolder && movie) {
         onOpenFolder(movie);
         return;
       }
-      if (!directoryRef?.path || !movie?.video?.folderName) return;
-      const dirPath = directoryRef.path;
-      const sep = dirPath.includes('\\') ? '\\' : '/';
-      const fullPath = `${dirPath.replace(/[\\/]+$/, '')}${sep}${movie.video.folderName}`;
-      openPathInOs(fullPath);
+      if (!directoryRef?.path || !movie?.video?.fileName) return;
+      revealVideoInFileManager(directoryRef, movie.video);
     };
 
     // 格式化演员与类别数据为标签数组
