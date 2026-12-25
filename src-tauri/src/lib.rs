@@ -456,6 +456,7 @@ fn stop_watching_directory(state: State<'_, WatcherState>) -> Result<(), String>
 }
 
 mod stream;
+mod window_state;
 
 // 在系统文件管理器中定位并高亮指定文件或目录
 #[tauri::command]
@@ -591,13 +592,35 @@ fn set_app_fullscreen(
 pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
-            #[cfg(target_os = "windows")]
-            {
-                if let Some(window) = app.get_webview_window("main") {
+            let window_state = Arc::new(window_state::WindowStateManager::new(app.handle()));
+            app.manage(Arc::clone(&window_state));
+
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "windows")]
+                {
                     let _ = window.set_decorations(false);
                 }
+                window_state.restore_and_show(&window);
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            let Some(state) = window.try_state::<Arc<window_state::WindowStateManager>>() else {
+                return;
+            };
+
+            match event {
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                    state.inner().record_window_bounds(window);
+                }
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
+                    state.inner().flush();
+                }
+                _ => {}
+            }
         })
         .register_asynchronous_uri_scheme_protocol("stream", |_ctx, request, responder| {
             tauri::async_runtime::spawn_blocking(move || {
@@ -627,7 +650,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_macos_fps::init());
 
-    builder
+    let app = builder
         .manage(WatcherState::default())
         .manage(FullscreenState::default())
         .invoke_handler(tauri::generate_handler![
@@ -639,6 +662,14 @@ pub fn run() {
             reveal_in_explorer,
             set_app_fullscreen
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tik-clip application");
+        .build(tauri::generate_context!())
+        .expect("error while building tik-clip application");
+
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(state) = app_handle.try_state::<Arc<window_state::WindowStateManager>>() {
+                state.inner().flush();
+            }
+        }
+    });
 }
