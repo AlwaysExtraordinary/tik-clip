@@ -6,7 +6,21 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
 use std::sync::RwLock;
+
+/// macOS WKContentRuleList 单列表最大网络规则数（控制编译体积与内存占用，避免 WebKit 卡顿）
+#[cfg(target_os = "macos")]
+const MAX_MACOS_CB_RULES: usize = 45_000;
+
+/// macOS 原生内容拦截规则编译载荷（带内容哈希与版本号，支持单次编译与持久化缓存复用）
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone)]
+pub struct MacosContentBlockingPayload {
+    pub hash: u64,
+    pub json: String,
+}
 
 /// 用户手动隐藏的元素规则
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,7 +190,7 @@ pub struct AdblockManager {
     active_rule_count: AtomicU64,
     total_blocked: AtomicU64,
     #[cfg(target_os = "macos")]
-    macos_content_blocking_json: RwLock<Option<String>>,
+    macos_content_blocking: RwLock<Option<Arc<MacosContentBlockingPayload>>>,
 }
 
 impl AdblockManager {
@@ -196,7 +210,7 @@ impl AdblockManager {
             active_rule_count: AtomicU64::new(0),
             total_blocked: AtomicU64::new(0),
             #[cfg(target_os = "macos")]
-            macos_content_blocking_json: RwLock::new(None),
+            macos_content_blocking: RwLock::new(None),
         };
         manager.rebuild_engine();
         manager
@@ -256,7 +270,8 @@ impl AdblockManager {
         }
     }
 
-    // 判定单次网络请求是否应当被拦截
+    // 判定单次网络请求是否应当被拦截（Windows WebView2 实时拦截使用）
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn should_block_request(&self, url: &str, source_url: &str, resource_type: &str) -> bool {
         if !self.is_enabled() {
             return false;
@@ -297,12 +312,15 @@ impl AdblockManager {
         let mut selectors: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
 
-        // 1. 广告拦截引擎针对当前 URL 的元素隐藏规则
+        // 1. 广告拦截引擎针对当前 URL 的元素隐藏规则（过滤非标准扩展伪类，避免导致整块 CSS 选择器失效）
         if self.is_enabled() {
             if let Ok(engine) = self.engine.read() {
                 let cosmetic = engine.url_cosmetic_resources(page_url);
                 for sel in cosmetic.hide_selectors {
-                    if !cosmetic.exceptions.contains(&sel) && seen.insert(sel.clone()) {
+                    if !cosmetic.exceptions.contains(&sel)
+                        && is_standard_css_selector(&sel)
+                        && seen.insert(sel.clone())
+                    {
                         selectors.push(sel);
                     }
                 }
@@ -342,13 +360,13 @@ impl AdblockManager {
         css
     }
 
-    // 返回已编译好的 macOS WKContentRuleList JSON 字符串
+    // 返回已生成的 macOS WKContentRuleList 网络拦截规则载荷（附带内容哈希以供原生缓存复用）
     #[cfg(target_os = "macos")]
-    pub fn macos_content_blocking_json(&self) -> Option<String> {
+    pub fn macos_content_blocking_payload(&self) -> Option<Arc<MacosContentBlockingPayload>> {
         if !self.is_enabled() {
             return None;
         }
-        self.macos_content_blocking_json
+        self.macos_content_blocking
             .read()
             .ok()
             .and_then(|g| g.clone())
@@ -450,6 +468,16 @@ impl AdblockManager {
             }
         }
 
+        // 先放入内置基础规则与用户自定义规则，确保 macOS 规则数达上限裁剪时高优先级规则不会被裁掉
+        if let Ok(custom) = self.custom_rules.read() {
+            for line in custom.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('!') {
+                    all_lines.push(trimmed.to_string());
+                }
+            }
+        }
+
         if let Ok(lists) = self.filter_lists.read() {
             for list in lists.iter() {
                 if !list.enabled {
@@ -470,15 +498,6 @@ impl AdblockManager {
             }
         }
 
-        if let Ok(custom) = self.custom_rules.read() {
-            for line in custom.lines() {
-                let trimmed = line.trim();
-                if !trimmed.is_empty() && !trimmed.starts_with('!') {
-                    all_lines.push(trimmed.to_string());
-                }
-            }
-        }
-
         self.active_rule_count
             .store(all_lines.len() as u64, Ordering::Relaxed);
 
@@ -494,18 +513,15 @@ impl AdblockManager {
 
         #[cfg(target_os = "macos")]
         {
-            let mut cb_set = FilterSet::new(true);
-            cb_set.add_filter_list(macos_rules, ParseOptions::default());
-            if let Ok((mut rules, _)) = cb_set.into_content_blocking() {
-                // WKContentRuleList 单列表上限约 150,000 条，保留安全余量
-                if rules.len() > 140_000 {
-                    rules.truncate(140_000);
-                }
-                rules.push(adblock::content_blocking::ignore_previous_fp_documents());
-                if let Ok(json) = serde_json::to_string(&rules) {
-                    if let Ok(mut guard) = self.macos_content_blocking_json.write() {
-                        *guard = Some(json);
-                    }
+            let next_payload = build_macos_content_blocking_payload(macos_rules);
+            if let Ok(mut guard) = self.macos_content_blocking.write() {
+                let same_hash = match (&*guard, &next_payload) {
+                    (Some(prev), Some(next)) => prev.hash == next.hash,
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !same_hash {
+                    *guard = next_payload.map(Arc::new);
                 }
             }
         }
@@ -524,6 +540,91 @@ impl AdblockManager {
             .collect();
         self.cache_dir.join(format!("{}.txt", safe))
     }
+}
+
+// 过滤 uBO / AdGuard 扩展过程式选择器，仅保留浏览器原生支持的 CSS 选择器
+fn is_standard_css_selector(selector: &str) -> bool {
+    let trimmed = selector.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    const UNSUPPORTED_TOKENS: [&str; 12] = [
+        ":upward(",
+        ":has-text(",
+        ":-abp-",
+        ":matches-css(",
+        ":matches-path(",
+        ":matches-attr(",
+        ":xpath(",
+        ":remove(",
+        ":style(",
+        ":watch-attr(",
+        ":min-text-length(",
+        ":nth-ancestor(",
+    ];
+    !UNSUPPORTED_TOKENS.iter().any(|tok| lower.contains(tok))
+}
+
+// 为 macOS 构建精简且安全的 WKContentRuleList 载荷：
+// 1. 剥离 css-display-none（元素隐藏已由 build_cosmetic_css_for_url 按当前域名精确注入，避免数万条全局 CSS 规则导致 WebKit 卡顿）
+// 2. 分离拦截规则与 ignore-previous-rules 白名单规则，超限时仅裁剪普通拦截规则，绝不丢弃白名单例外
+// 3. 末尾仅保留单条 ignore_previous_fp_documents 防止误杀顶层主文档导航
+#[cfg(target_os = "macos")]
+fn build_macos_content_blocking_payload(raw_rules: String) -> Option<MacosContentBlockingPayload> {
+    use adblock::content_blocking::{ignore_previous_fp_documents, CbRule, CbType};
+
+    let mut cb_set = FilterSet::new(true);
+    cb_set.add_filter_list(raw_rules, ParseOptions::default());
+    let (rules, _) = cb_set.into_content_blocking().ok()?;
+
+    let fp_doc_rule = ignore_previous_fp_documents();
+    let mut blocking_rules: Vec<CbRule> = Vec::new();
+    let mut exception_rules: Vec<CbRule> = Vec::new();
+
+    for rule in rules {
+        match rule.action.typ {
+            CbType::CssDisplayNone => continue,
+            CbType::IgnorePreviousRules => {
+                if rule != fp_doc_rule {
+                    exception_rules.push(rule);
+                }
+            }
+            _ => blocking_rules.push(rule),
+        }
+    }
+
+    if blocking_rules.is_empty() {
+        return None;
+    }
+
+    let max_exceptions = MAX_MACOS_CB_RULES / 4;
+    if exception_rules.len() > max_exceptions {
+        exception_rules.truncate(max_exceptions);
+    }
+    let max_blocking = MAX_MACOS_CB_RULES.saturating_sub(exception_rules.len() + 1);
+    if blocking_rules.len() > max_blocking {
+        blocking_rules.truncate(max_blocking);
+    }
+
+    let mut final_rules = Vec::with_capacity(blocking_rules.len() + exception_rules.len() + 1);
+    final_rules.extend(blocking_rules);
+    final_rules.extend(exception_rules);
+    final_rules.push(fp_doc_rule);
+
+    let json = serde_json::to_string(&final_rules).ok()?;
+    let hash = fnv1a_hash64(json.as_bytes());
+    Some(MacosContentBlockingPayload { hash, json })
+}
+
+#[cfg(target_os = "macos")]
+fn fnv1a_hash64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
 }
 
 // 统计有效规则行数
@@ -571,5 +672,35 @@ mod tests {
             "https://video.example.com/watch",
             "script"
         ));
+    }
+
+    #[test]
+    fn standard_css_selector_filter_rejects_procedural_extensions() {
+        assert!(is_standard_css_selector(".b_ad, #ad-banner"));
+        assert!(is_standard_css_selector("li.b_ans:has(.ad-label)"));
+        assert!(!is_standard_css_selector("a[href*='/aclick']:upward(1)"));
+        assert!(!is_standard_css_selector("div:has-text(Sponsored)"));
+        assert!(!is_standard_css_selector(".card:-abp-contains(Ad)"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_payload_excludes_css_and_preserves_exceptions() {
+        let rules = format!(
+            "{}\n@@||allowed.example.com^$script\n##.some-ad-class\n",
+            BUILTIN_STARTER_RULES
+        );
+        let payload = build_macos_content_blocking_payload(rules).expect("payload should build");
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(&payload.json).unwrap();
+        assert!(parsed
+            .iter()
+            .all(|r| r["action"]["type"].as_str() != Some("css-display-none")));
+        assert!(parsed
+            .iter()
+            .any(|r| r["action"]["type"].as_str() == Some("ignore-previous-rules")));
+        let last = parsed.last().unwrap();
+        assert_eq!(last["action"]["type"], "ignore-previous-rules");
+        assert_eq!(last["trigger"]["url-filter"], ".*");
+        assert!(parsed.len() <= MAX_MACOS_CB_RULES);
     }
 }

@@ -650,9 +650,13 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
-    // macOS 解锁 WKWebView 默认 60Hz 帧率限制，支持 ProMotion 120Hz 等高刷屏
+    // macOS 解锁 WKWebView 默认 60Hz 帧率限制，并注册 WebContent 进程崩溃自动恢复
     #[cfg(target_os = "macos")]
-    let builder = builder.plugin(tauri_plugin_macos_fps::init());
+    let builder = builder
+        .plugin(tauri_plugin_macos_fps::init())
+        .on_web_content_process_terminate(|webview| {
+            browser::handle_web_content_process_terminate(&webview);
+        });
 
     let app = builder
         .manage(WatcherState::default())

@@ -16,7 +16,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use tauri::webview::{Color, NewWindowResponse, PageLoadEvent, WebviewBuilder};
+#[cfg(not(target_os = "macos"))]
+use tauri::webview::Color;
+use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, State, WebviewUrl};
 use tauri_plugin_opener::OpenerExt;
 use userscript_engine::{UserscriptItem, UserscriptManager};
@@ -234,6 +236,7 @@ impl BrowserState {
 
         for tab in snapshot {
             if let Some(wv) = app.get_webview(&tab.label) {
+                #[cfg(not(target_os = "macos"))]
                 let _ = wv.set_background_color(Some(Color(r, g, b, 255)));
                 #[cfg(target_os = "windows")]
                 {
@@ -241,7 +244,10 @@ impl BrowserState {
                     platform_windows::set_background_color(&wv, r, g, b);
                 }
                 #[cfg(target_os = "macos")]
-                platform_macos::set_preferred_color_scheme(&wv, &normalized);
+                {
+                    platform_macos::set_preferred_color_scheme(&wv, &normalized);
+                    platform_macos::set_under_page_background_color(&wv, r, g, b);
+                }
                 let js =
                     injected_scripts::build_set_color_scheme_script(&tab.bridge_token, &normalized);
                 let _ = wv.eval(&js);
@@ -859,10 +865,19 @@ fn create_tab_blocking(
 
     let blank_url = url::Url::parse("about:blank").expect("valid about:blank url");
 
+    #[cfg(not(target_os = "macos"))]
     let (bg_r, bg_g, bg_b) = state_arc.get_bg_color();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(blank_url))
-        .data_directory(state_arc.data_dir.clone())
-        .background_color(Color(bg_r, bg_g, bg_b, 255))
+        .data_directory(state_arc.data_dir.clone());
+    // macOS 下调用 background_color 会被 wry 设为 drawsBackground=NO（透明画布），叠加在主深色 WebView 上会导致黑屏与合成卡顿；
+    // 仅在非 macOS 端设置默认底色，macOS 端保持默认不透明画布并由 platform_macos 单独设置 underPageBackgroundColor
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.background_color(Color(bg_r, bg_g, bg_b, 255));
+    // macOS 14+ 禁用隐藏子标签页的后台挂起，避免切换标签/弹窗隐藏后切回出现卡死或黑屏
+    #[cfg(target_os = "macos")]
+    let builder =
+        builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    let builder = builder
         .initialization_script(&bootstrap_js)
         .on_navigation(move |target_url| {
             let scheme = target_url.scheme().to_lowercase();
@@ -1065,6 +1080,8 @@ fn create_tab_blocking(
         if let Ok(mut tabs) = state_arc.tabs.lock() {
             tabs.remove(&tab_id);
         }
+        #[cfg(target_os = "macos")]
+        platform_macos::detach_platform_hooks(&child);
         let _ = child.hide();
         let _ = child.close();
         return Ok(());
@@ -1072,6 +1089,9 @@ fn create_tab_blocking(
 
     if !visible {
         let _ = child.hide();
+    } else {
+        #[cfg(target_os = "macos")]
+        platform_macos::refresh_layout(&child);
     }
 
     child
@@ -1124,6 +1144,8 @@ pub async fn browser_set_visible(app: AppHandle, tab_id: String, visible: bool) 
     };
     if visible {
         wv.show().map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        platform_macos::refresh_layout(&wv);
     } else {
         wv.hide().map_err(|e| e.to_string())?;
     }
@@ -1143,6 +1165,8 @@ pub async fn browser_close_tab(
         tabs.remove(&tab_id);
     }
     if let Some(wv) = app.get_webview(&label) {
+        #[cfg(target_os = "macos")]
+        platform_macos::detach_platform_hooks(&wv);
         let _ = wv.hide();
         let _ = wv.close();
     }
@@ -1172,6 +1196,8 @@ pub async fn browser_sync_visibility(
             continue;
         }
         if !alive_labels.contains(&label) {
+            #[cfg(target_os = "macos")]
+            platform_macos::detach_platform_hooks(&wv);
             let _ = wv.hide();
             let _ = wv.close();
             continue;
@@ -1188,6 +1214,8 @@ pub async fn browser_sync_visibility(
                 }
             }
             let _ = wv.show();
+            #[cfg(target_os = "macos")]
+            platform_macos::refresh_layout(&wv);
         } else {
             let _ = wv.hide();
         }
@@ -1332,7 +1360,15 @@ pub async fn browser_sync_adblock_config(
     state: State<'_, Arc<BrowserState>>,
     config: AdblockSyncConfig,
 ) -> Result<AdblockStats, String> {
-    state.adblock.sync_config(config);
+    let state_arc = Arc::clone(&state);
+    // 规则解析与编译为 CPU 密集型任务，移出异步工作线程避免阻塞 IPC 响应
+    let stats = tauri::async_runtime::spawn_blocking(move || {
+        state_arc.adblock.sync_config(config);
+        state_arc.adblock.stats()
+    })
+    .await
+    .map_err(|e| format!("Adblock sync join error: {}", e))?;
+
     state.refresh_cosmetic_css_all_tabs(&app);
     #[cfg(target_os = "macos")]
     {
@@ -1342,14 +1378,10 @@ pub async fn browser_sync_adblock_config(
             .ok()
             .map(|m| m.values().map(|t| t.label.clone()).collect())
             .unwrap_or_default();
-        let state_arc = Arc::clone(&state);
-        for label in labels {
-            if let Some(wv) = app.get_webview(&label) {
-                platform_macos::sync_native_adblock_rules(&wv, &state_arc);
-            }
-        }
+        let state_for_mac = Arc::clone(&state);
+        platform_macos::sync_native_adblock_rules_for_tabs(&app, &state_for_mac, labels);
     }
-    Ok(state.adblock.stats())
+    Ok(stats)
 }
 
 /// 联网下载更新广告拦截订阅列表并重建引擎
@@ -1373,11 +1405,7 @@ pub async fn browser_update_filter_lists(
             .map(|m| m.values().map(|t| t.label.clone()).collect())
             .unwrap_or_default();
         let state_arc = Arc::clone(&state);
-        for label in labels {
-            if let Some(wv) = app.get_webview(&label) {
-                platform_macos::sync_native_adblock_rules(&wv, &state_arc);
-            }
-        }
+        platform_macos::sync_native_adblock_rules_for_tabs(&app, &state_arc, labels);
     }
     Ok(results)
 }
@@ -1882,4 +1910,47 @@ fn is_safe_external_protocol(scheme: &str) -> bool {
     };
     first.is_ascii_alphabetic()
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// macOS WebKit WebContent 渲染进程异常终止时的自动恢复处理（防止网页永久黑屏卡死，5 秒冷却防死循环）
+#[cfg(target_os = "macos")]
+pub fn handle_web_content_process_terminate(webview: &tauri::Webview) {
+    let label = webview.label().to_string();
+    if !label.starts_with(TAB_LABEL_PREFIX) {
+        return;
+    }
+
+    static LAST_RELOAD: std::sync::OnceLock<Mutex<HashMap<String, std::time::Instant>>> =
+        std::sync::OnceLock::new();
+    let map = LAST_RELOAD.get_or_init(|| Mutex::new(HashMap::new()));
+
+    let should_reload = if let Ok(mut guard) = map.lock() {
+        let now = std::time::Instant::now();
+        if guard.len() > 64 {
+            guard.retain(|_, ts| now.duration_since(*ts).as_secs() < 60);
+        }
+        match guard.get(&label) {
+            Some(prev) if now.duration_since(*prev).as_secs() < 5 => false,
+            _ => {
+                guard.insert(label.clone(), now);
+                true
+            }
+        }
+    } else {
+        true
+    };
+
+    if !should_reload {
+        return;
+    }
+
+    eprintln!(
+        "macOS browser WebContent process terminated for {}, reloading to recover",
+        label
+    );
+    let wv_clone = webview.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = wv_clone.reload();
+        platform_macos::refresh_layout(&wv_clone);
+    });
 }
