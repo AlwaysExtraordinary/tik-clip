@@ -53,6 +53,8 @@ export const SettingsModal: React.FC = () => {
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, []);
 
+  const inTauri = isTauri();
+
   const settingTabs: SettingTabItem[] = [
     { id: 'general', label: t('settings.tabGeneral'), icon: 'lucide:settings' },
     { id: 'clips', label: t('settings.tabClips'), icon: 'lucide:zap' },
@@ -62,7 +64,6 @@ export const SettingsModal: React.FC = () => {
   ];
 
   const activeTabMeta = settingTabs.find((tab) => tab.id === activeTab) ?? settingTabs[0];
-  const inTauri = isTauri();
 
   // 根据当前分类渲染对应的设置子页面
   const renderTabContent = (category: SettingCategory) => {

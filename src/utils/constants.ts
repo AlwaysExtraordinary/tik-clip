@@ -1,4 +1,5 @@
 import { SidebarTabId } from '@/types/settings';
+import { isTauri } from '@/services/fileSystem/index';
 
 /** 默认字体栈 (与 CSS --font-sans 保持一致) */
 export const FONT_FAMILY =
@@ -12,7 +13,9 @@ export interface SidebarTabConfig {
   id: SidebarTabId;
   icon: string;
   activeIcon: string;
-  labelKey: 'nav.clips' | 'nav.videos' | 'nav.coverflow';
+  labelKey: 'nav.clips' | 'nav.videos' | 'nav.coverflow' | 'nav.browser';
+  /** 仅桌面端可用（Web 端自动隐藏） */
+  desktopOnly?: boolean;
 }
 
 /** 侧边栏导航标签页元数据配置 */
@@ -30,6 +33,13 @@ export const SIDEBAR_TABS: readonly SidebarTabConfig[] = [
     activeIcon: 'custom:gallery-horizontal-end-filled',
     labelKey: 'nav.coverflow',
   },
+  {
+    id: '/browser',
+    icon: 'lucide:compass',
+    activeIcon: 'custom:compass-filled',
+    labelKey: 'nav.browser',
+    desktopOnly: true,
+  },
 ];
 
 /** 默认侧边栏标签页排列顺序 */
@@ -40,7 +50,16 @@ export const SIDEBAR_TAB_MAP: Record<SidebarTabId, SidebarTabConfig> = {
   '/clips': SIDEBAR_TABS[0],
   '/videos': SIDEBAR_TABS[1],
   '/coverflow': SIDEBAR_TABS[2],
+  '/browser': SIDEBAR_TABS[3],
 };
+
+// 判断指定导航标签是否在当前运行平台可用
+export function isSidebarTabAvailable(tabId: SidebarTabId): boolean {
+  const config = SIDEBAR_TAB_MAP[tabId];
+  if (!config) return false;
+  if (config.desktopOnly && !isTauri()) return false;
+  return true;
+}
 
 /**
  * 规范化侧边栏标签页顺序，过滤无效与重复项并补全缺失的默认标签页
@@ -124,9 +143,10 @@ export function getVisibleSidebarTabs(
   hiddenTabs: readonly SidebarTabId[]
 ): SidebarTabId[] {
   const hiddenSet = new Set(hiddenTabs);
-  const visible = order.filter((id) => !hiddenSet.has(id));
+  const available = order.filter((id) => isSidebarTabAvailable(id));
+  const visible = available.filter((id) => !hiddenSet.has(id));
   if (visible.length > 0) return visible;
-  return [order[0] ?? DEFAULT_SIDEBAR_TAB_ORDER[0]];
+  return [available[0] ?? DEFAULT_SIDEBAR_TAB_ORDER[0]];
 }
 
 /**

@@ -7,6 +7,21 @@ import squarePlay from '@iconify-icons/lucide/square-play';
 import settings from '@iconify-icons/lucide/settings';
 import panelLeftOpen from '@iconify-icons/lucide/panel-left-open';
 import panelLeftClose from '@iconify-icons/lucide/panel-left-close';
+import compass from '@iconify-icons/lucide/compass';
+import globe from '@iconify-icons/lucide/globe';
+import house from '@iconify-icons/lucide/house';
+import arrowRight from '@iconify-icons/lucide/arrow-right';
+import star from '@iconify-icons/lucide/star';
+import bookmark from '@iconify-icons/lucide/bookmark';
+import crosshair from '@iconify-icons/lucide/crosshair';
+import shield from '@iconify-icons/lucide/shield';
+import shieldCheck from '@iconify-icons/lucide/shield-check';
+import shieldOff from '@iconify-icons/lucide/shield-off';
+import code2 from '@iconify-icons/lucide/code-2';
+import lock from '@iconify-icons/lucide/lock';
+import slidersHorizontal from '@iconify-icons/lucide/sliders-horizontal';
+import upload from '@iconify-icons/lucide/upload';
+import terminal from '@iconify-icons/lucide/terminal';
 
 // 通用关闭
 import x from '@iconify-icons/lucide/x';
@@ -39,6 +54,8 @@ import arrowDownToDot from '@iconify-icons/lucide/arrow-down-to-dot';
 
 // 视频列表与页面操作
 import folder from '@iconify-icons/lucide/folder';
+import folderOpen from '@iconify-icons/lucide/folder-open';
+import folderOutput from '@iconify-icons/lucide/folder-output';
 import folderPlus from '@iconify-icons/lucide/folder-plus';
 import folderSearch from '@iconify-icons/lucide/folder-search';
 import folderSymlink from '@iconify-icons/lucide/folder-symlink';
@@ -49,6 +66,7 @@ import pencilLine from '@iconify-icons/lucide/pencil-line';
 import trash2 from '@iconify-icons/lucide/trash-2';
 import tag from '@iconify-icons/lucide/tag';
 import ellipsis from '@iconify-icons/lucide/ellipsis';
+import ellipsisVertical from '@iconify-icons/lucide/ellipsis-vertical';
 import plus from '@iconify-icons/lucide/plus';
 import check from '@iconify-icons/lucide/check';
 import arrowLeft from '@iconify-icons/lucide/arrow-left';
@@ -110,6 +128,21 @@ export function setupIcons(): void {
     'lucide:settings': settings,
     'lucide:panel-left-open': panelLeftOpen,
     'lucide:panel-left-close': panelLeftClose,
+    'lucide:compass': compass,
+    'lucide:globe': globe,
+    'lucide:house': house,
+    'lucide:arrow-right': arrowRight,
+    'lucide:star': star,
+    'lucide:bookmark': bookmark,
+    'lucide:crosshair': crosshair,
+    'lucide:shield': shield,
+    'lucide:shield-check': shieldCheck,
+    'lucide:shield-off': shieldOff,
+    'lucide:code-2': code2,
+    'lucide:lock': lock,
+    'lucide:sliders-horizontal': slidersHorizontal,
+    'lucide:upload': upload,
+    'lucide:terminal': terminal,
 
     'lucide:x': x,
 
@@ -139,6 +172,8 @@ export function setupIcons(): void {
     'lucide:arrow-down-to-dot': arrowDownToDot,
 
     'lucide:folder': folder,
+    'lucide:folder-open': folderOpen,
+    'lucide:folder-output': folderOutput,
     'lucide:folder-plus': folderPlus,
     'lucide:folder-search': folderSearch,
     'lucide:folder-symlink': folderSymlink,
@@ -149,6 +184,7 @@ export function setupIcons(): void {
     'lucide:trash-2': trash2,
     'lucide:tag': tag,
     'lucide:ellipsis': ellipsis,
+    'lucide:ellipsis-vertical': ellipsisVertical,
     'lucide:plus': plus,
     'lucide:check': check,
     'lucide:arrow-left': arrowLeft,

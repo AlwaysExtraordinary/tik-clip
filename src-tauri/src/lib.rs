@@ -455,6 +455,7 @@ fn stop_watching_directory(state: State<'_, WatcherState>) -> Result<(), String>
     Ok(())
 }
 
+mod browser;
 mod stream;
 mod window_state;
 
@@ -595,6 +596,9 @@ pub fn run() {
             let window_state = Arc::new(window_state::WindowStateManager::new(app.handle()));
             app.manage(Arc::clone(&window_state));
 
+            let browser_state = Arc::new(browser::BrowserState::new(app.handle()));
+            app.manage(browser_state);
+
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "windows")]
                 {
@@ -660,7 +664,30 @@ pub fn run() {
             read_library_file,
             write_library_file,
             reveal_in_explorer,
-            set_app_fullscreen
+            set_app_fullscreen,
+            browser::browser_create_tab,
+            browser::browser_navigate,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_sync_visibility,
+            browser::browser_close_tab,
+            browser::browser_go_back,
+            browser::browser_go_forward,
+            browser::browser_reload,
+            browser::browser_stop,
+            browser::browser_clear_browsing_data,
+            browser::browser_start_element_picker,
+            browser::browser_stop_element_picker,
+            browser::browser_sync_hide_rules,
+            browser::browser_sync_adblock_config,
+            browser::browser_update_filter_lists,
+            browser::browser_get_adblock_stats,
+            browser::browser_sync_userscripts,
+            browser::browser_fetch_userscript_url,
+            browser::browser_fetch_favicon_data,
+            browser::browser_trigger_userscript_menu,
+            browser::browser_set_color_scheme,
+            browser::browser_open_external_protocol
         ])
         .build(tauri::generate_context!())
         .expect("error while building tik-clip application");

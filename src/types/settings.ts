@@ -10,7 +10,7 @@ export type DarkThemeId =
   | 'nebula-violet'
   | 'pure-oled';
 export type SupportedLanguage = 'zh' | 'en' | 'ja';
-export type SidebarTabId = '/clips' | '/videos' | '/coverflow';
+export type SidebarTabId = '/clips' | '/videos' | '/coverflow' | '/browser';
 export type StartupPage = SidebarTabId;
 export type ClipTimerStyle = 'capsule' | 'ring';
 export type CoverflowBackgroundStyle = 'solid' | 'aurora' | 'ambient' | 'dot-grid';

@@ -236,7 +236,12 @@ const getInitialClipTimerStyle = (): ClipTimerStyle => {
 const getInitialStartupPage = (): StartupPage => {
   try {
     const saved = localStorage.getItem('tik_clip_startup_page');
-    if (saved === '/clips' || saved === '/videos' || saved === '/coverflow') {
+    if (
+      saved === '/clips' ||
+      saved === '/videos' ||
+      saved === '/coverflow' ||
+      saved === '/browser'
+    ) {
       return saved;
     }
   } catch {

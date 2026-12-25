@@ -1,4 +1,5 @@
 import React, { memo, useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { Chip, Button } from '@heroui/react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,9 @@ import { CoverflowMovie } from './types';
 import { cn } from '@/utils/cn';
 import { parseTagList } from '@/utils/common';
 import { useAppStore } from '@/stores/appStore';
-import { isTauri, revealVideoInFileManager, openExternalUrl } from '@/services/fileSystem/index';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { isTauri, revealVideoInFileManager } from '@/services/fileSystem/index';
+import { openUrlInPreferredBrowser, searchVideoInBrowser } from '@/utils/browserNavigation';
 import { Video } from '@/types/video';
 import { VideoDetailsModal } from '@/components/video/VideoDetailsModal';
 
@@ -25,9 +28,12 @@ interface MovieInfoPanelProps {
 export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = memo(
   ({ movie, onPlay, onOpenFolder, onMovieUpdated, isHidden = false }) => {
     const { t } = useTranslation();
+    const navigate = useNavigate();
     const [isDetailsOpen, setIsDetailsOpen] = useState(false);
     const directoryRef = useAppStore((s) => s.directoryRef);
     const directoryHandle = useAppStore((s) => s.directoryHandle);
+    const hiddenSidebarTabs = useSettingsStore((s) => s.hiddenSidebarTabs);
+    const canSearchInBrowser = isTauri() && !hiddenSidebarTabs.includes('/browser');
     const activeDirectory = useMemo(
       () =>
         directoryRef ||
@@ -104,6 +110,20 @@ export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = memo(
                   <Icon icon="lucide:pencil-line" className="size-4" />
                 </Button>
 
+                {/* 在内置浏览器中搜索影片 */}
+                {canSearchInBrowser && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    isIconOnly
+                    aria-label={t('videos.searchInBrowser')}
+                    className="size-7 @3xl:size-8 bg-surface-hover hover:bg-surface-active text-foreground-muted hover:text-foreground cursor-pointer"
+                    onPress={() => searchVideoInBrowser(movie.title, navigate)}
+                  >
+                    <Icon icon="lucide:compass" className="size-4" />
+                  </Button>
+                )}
+
                 {/* 在文件夹中显示按钮 */}
                 {canOpenFolder && (
                   <Button
@@ -175,7 +195,7 @@ export const MovieInfoPanel: React.FC<MovieInfoPanelProps> = memo(
                           color="accent"
                           variant="secondary"
                           className="gap-1 px-1.5 cursor-pointer"
-                          onClick={() => openExternalUrl(link.url)}
+                          onClick={() => openUrlInPreferredBrowser(link.url, navigate)}
                           title={link.url}
                         >
                           <span>{link.title || link.url}</span>

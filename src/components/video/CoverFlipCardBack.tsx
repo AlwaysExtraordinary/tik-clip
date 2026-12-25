@@ -1,9 +1,11 @@
 import React, { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useTranslation } from 'react-i18next';
 import { Video } from '@/types/video';
 import { CoverCardBackPalette } from '@/components/coverflow/three/coverThemePalette';
-import { openExternalUrl } from '@/services/fileSystem/index';
+import { isTauri } from '@/services/fileSystem/index';
+import { openUrlInPreferredBrowser, searchVideoInBrowser } from '@/utils/browserNavigation';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { getCoverRatioMetrics } from '@/utils/coverAspectRatio';
 import { parseTagList } from '@/utils/common';
@@ -57,8 +59,11 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
   controlsVisible = true,
 }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const coverAspectRatio = useSettingsStore((state) => state.coverAspectRatio);
   const blurCovers = useSettingsStore((state) => state.blurCovers);
+  const hiddenSidebarTabs = useSettingsStore((state) => state.hiddenSidebarTabs);
+  const canSearchInBrowser = isTauri() && !hiddenSidebarTabs.includes('/browser');
   const ratioMetrics = useMemo(() => getCoverRatioMetrics(coverAspectRatio), [coverAspectRatio]);
 
   // 解析类别、演员与有效外链列表
@@ -165,6 +170,17 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
         icon: 'lucide:folder-symlink',
         onClick: () => onReveal(video),
       },
+      canSearchInBrowser
+        ? {
+            key: 'browser-search',
+            label: t('videos.searchInBrowser'),
+            icon: 'lucide:compass',
+            onClick: () => {
+              onClose();
+              searchVideoInBrowser(video.name, navigate);
+            },
+          }
+        : undefined,
     ].filter((item): item is NonNullable<typeof item> => Boolean(item));
 
     return (
@@ -285,7 +301,9 @@ export const CoverFlipCardBack: React.FC<CoverFlipCardBackProps> = ({
                       title={link.url}
                       onClick={(e) => {
                         e.stopPropagation();
-                        openExternalUrl(link.url);
+                        openUrlInPreferredBrowser(link.url, navigate).then((openedInApp) => {
+                          if (openedInApp) onClose();
+                        });
                       }}
                       className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border border-(--cb-accent-border) bg-(--cb-accent-soft) hover:bg-(--cb-surface-hover) text-(--cb-accent) transition-colors cursor-pointer max-w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--cb-accent)"
                     >

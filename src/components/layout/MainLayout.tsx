@@ -18,8 +18,9 @@ import { useVideosPageStore } from '@/stores/videosPageStore';
 import { CoverflowPage } from '@/pages/CoverflowPage';
 import { ClipsPage } from '@/pages/ClipsPage';
 import { VideoDetailPage } from '@/pages/VideoDetailPage';
+import { BrowserPage } from '@/pages/BrowserPage';
 import { isTauri } from '@/services/fileSystem/index';
-import { getVisibleSidebarTabs } from '@/utils/constants';
+import { getVisibleSidebarTabs, isSidebarTabAvailable } from '@/utils/constants';
 import { SidebarTabId } from '@/types/settings';
 import { cn } from '@/utils/cn';
 
@@ -35,12 +36,14 @@ export const MainLayout: React.FC = () => {
 
   const isClips = location.pathname === '/clips';
   const isCoverflow = location.pathname === '/coverflow';
+  const isBrowser = isDesktop && location.pathname === '/browser';
   const isVideosList = location.pathname === '/videos';
   const videoDetailMatch = matchPath('/videos/:videoId', location.pathname);
   const routeVideoId = videoDetailMatch?.params.videoId ?? null;
   const isVideoDetail = Boolean(routeVideoId);
   const [hasVisitedClips, setHasVisitedClips] = useState(isClips);
   const [hasVisitedCoverflow, setHasVisitedCoverflow] = useState(isCoverflow);
+  const [hasVisitedBrowser, setHasVisitedBrowser] = useState(isBrowser);
 
   const activeVideoDetailId = useVideosPageStore((state) => state.activeVideoDetailId);
   const setActiveVideoDetailId = useVideosPageStore((state) => state.setActiveVideoDetailId);
@@ -57,16 +60,24 @@ export const MainLayout: React.FC = () => {
     }
   }, [routeVideoId, isVideosList, setActiveVideoDetailId]);
 
-  // 当前所处顶层导航页被隐藏时，自动跳转至首个可见标签页
+  // 当前所处顶层导航页被隐藏或在当前平台不可用时，自动跳转至首个可见标签页
   useEffect(() => {
     const pathname = location.pathname as SidebarTabId;
-    if (hiddenSidebarTabs.includes(pathname)) {
+    const isTopLevelTab =
+      pathname === '/clips' ||
+      pathname === '/videos' ||
+      pathname === '/coverflow' ||
+      pathname === '/browser';
+    if (
+      isTopLevelTab &&
+      (hiddenSidebarTabs.includes(pathname) || !isSidebarTabAvailable(pathname))
+    ) {
       const visibleTabs = getVisibleSidebarTabs(sidebarTabOrder, hiddenSidebarTabs);
       navigate(visibleTabs[0], { replace: true });
     }
   }, [hiddenSidebarTabs, location.pathname, navigate, sidebarTabOrder]);
 
-  // 首次访问片段流或 Coverflow 时激活挂载，之后常驻保活（切走暂停并释放非当前预载）
+  // 首次访问片段流、Coverflow 或浏览器时激活挂载，之后常驻保活
   useEffect(() => {
     if (isClips && !hasVisitedClips) {
       setHasVisitedClips(true);
@@ -79,23 +90,39 @@ export const MainLayout: React.FC = () => {
     }
   }, [isCoverflow, hasVisitedCoverflow]);
 
+  useEffect(() => {
+    if (isBrowser && !hasVisitedBrowser) {
+      setHasVisitedBrowser(true);
+    }
+  }, [isBrowser, hasVisitedBrowser]);
+
   // 监听视口断点变化，同步侧边栏三态（完整 / 缩略 / 移动端抽屉）
   useEffect(() => {
     const compactMedia = window.matchMedia(`(min-width: ${SIDEBAR_COMPACT_BREAKPOINT}px)`);
     const expandedMedia = window.matchMedia(`(min-width: ${SIDEBAR_EXPANDED_BREAKPOINT}px)`);
 
+    // 桌面端最小窗口为 390×600，Windows 最小化时会产生 0×0 或 160×28 等瞬态尺寸，需忽略以保持原有布局与状态
+    const isWindowMinimizedViewport = () =>
+      document.hidden ||
+      window.innerWidth === 0 ||
+      window.innerHeight === 0 ||
+      (isDesktop && (window.innerWidth < 300 || window.innerHeight < 300));
+
     const handleViewportChange = () => {
+      if (isWindowMinimizedViewport()) return;
       setMode(getSidebarModeFromViewport());
     };
 
     handleViewportChange();
     compactMedia.addEventListener('change', handleViewportChange);
     expandedMedia.addEventListener('change', handleViewportChange);
+    document.addEventListener('visibilitychange', handleViewportChange);
     return () => {
       compactMedia.removeEventListener('change', handleViewportChange);
       expandedMedia.removeEventListener('change', handleViewportChange);
+      document.removeEventListener('visibilitychange', handleViewportChange);
     };
-  }, [setMode]);
+  }, [isDesktop, setMode]);
 
   // 移动端抽屉展开时支持按 Escape 键收起
   useEffect(() => {
@@ -204,11 +231,27 @@ export const MainLayout: React.FC = () => {
             </div>
           )}
 
+          {/* 桌面端内置浏览器保活容器：切走时隐藏原生子 Webview 保留浏览现场 */}
+          {isDesktop && hasVisitedBrowser && !hiddenSidebarTabs.includes('/browser') && (
+            <div
+              aria-hidden={!isBrowser}
+              inert={!isBrowser}
+              className={clsx(
+                'absolute inset-0 w-full h-full flex flex-col',
+                isBrowser
+                  ? 'z-10 visible opacity-100'
+                  : 'z-0 invisible opacity-0 pointer-events-none'
+              )}
+            >
+              <BrowserPage isVisible={isBrowser} />
+            </div>
+          )}
+
           {/* 其它常规页面通过 Outlet 渲染 */}
           <div
             className={clsx(
               'w-full h-full flex flex-col',
-              isCoverflow || isClips || isVideoDetail ? 'hidden' : 'block'
+              isCoverflow || isClips || isVideoDetail || isBrowser ? 'hidden' : 'block'
             )}
           >
             <Outlet />

@@ -2,6 +2,13 @@ import Dexie, { type Table } from 'dexie';
 import { Video } from '@/types/video';
 import { Clip } from '@/types/clip';
 import { StoredSettingsEntry } from '@/types/settings';
+import {
+  BrowserBookmark,
+  BrowserBookmarkFolder,
+  BrowserFaviconCache,
+  BrowserHideRule,
+  BrowserUserscript,
+} from '@/types/browser';
 
 /**
  * IndexedDB videos 表底层持久化结构
@@ -27,6 +34,16 @@ export class TikClipDatabase extends Dexie {
   clips!: Table<Clip, string>;
   /** 系统及应用设置数据表 */
   settings!: Table<StoredSettingsEntry, string>;
+  /** 全局内置浏览器收藏站点表 */
+  browserBookmarks!: Table<BrowserBookmark, string>;
+  /** 全局内置浏览器收藏文件夹表 */
+  browserBookmarkFolders!: Table<BrowserBookmarkFolder, string>;
+  /** 全局内置浏览器站点图标本地缓存表 */
+  browserFavicons!: Table<BrowserFaviconCache, string>;
+  /** 全局内置浏览器手动隐藏元素规则表 */
+  browserHideRules!: Table<BrowserHideRule, string>;
+  /** 全局内置浏览器油猴脚本表 */
+  browserUserscripts!: Table<BrowserUserscript, string>;
 
   /**
    * 初始化数据库并定义表结构与索引
@@ -37,6 +54,33 @@ export class TikClipDatabase extends Dexie {
       videos: 'id, name, folderName, fileName, clipsCount, updatedAt',
       clips: 'id, videoId, startTime, endTime, createdAt',
       settings: 'key',
+    });
+    this.version(2).stores({
+      videos: 'id, name, folderName, fileName, clipsCount, updatedAt',
+      clips: 'id, videoId, startTime, endTime, createdAt',
+      settings: 'key',
+      browserBookmarks: 'id, order, createdAt',
+      browserHideRules: 'id, host, createdAt',
+      browserUserscripts: 'id, enabled, updatedAt',
+    });
+    this.version(3).stores({
+      videos: 'id, name, folderName, fileName, clipsCount, updatedAt',
+      clips: 'id, videoId, startTime, endTime, createdAt',
+      settings: 'key',
+      browserBookmarks: 'id, folderId, order, createdAt',
+      browserBookmarkFolders: 'id, order, createdAt',
+      browserHideRules: 'id, host, createdAt',
+      browserUserscripts: 'id, enabled, updatedAt',
+    });
+    this.version(4).stores({
+      videos: 'id, name, folderName, fileName, clipsCount, updatedAt',
+      clips: 'id, videoId, startTime, endTime, createdAt',
+      settings: 'key',
+      browserBookmarks: 'id, folderId, order, createdAt',
+      browserBookmarkFolders: 'id, order, createdAt',
+      browserFavicons: 'host, updatedAt',
+      browserHideRules: 'id, host, createdAt',
+      browserUserscripts: 'id, enabled, updatedAt',
     });
   }
 }

@@ -313,3 +313,25 @@ progress.clip-progress-ring::-moz-progress-bar {
     display: none;
   }
 }
+
+/* 浏览器新建标签页平滑展开入场动画（参考 Chrome 标签栏动效） */
+@keyframes browser-tab-enter {
+  from {
+    width: 0px;
+    flex-basis: 0px;
+    min-width: 0px;
+    max-width: 0px;
+    padding-inline: 0px;
+    opacity: 0;
+  }
+}
+
+.browser-tab-enter {
+  animation: browser-tab-enter 200ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-tab-enter {
+    animation: none;
+  }
+}

@@ -10,7 +10,11 @@ import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useVerticalDragSort } from '@/hooks/useVerticalDragSort';
 import { SidebarTabId } from '@/types/settings';
-import { DEFAULT_SIDEBAR_TAB_ORDER, SIDEBAR_TAB_MAP } from '@/utils/constants';
+import {
+  DEFAULT_SIDEBAR_TAB_ORDER,
+  isSidebarTabAvailable,
+  SIDEBAR_TAB_MAP,
+} from '@/utils/constants';
 import { cn } from '@/utils/cn';
 
 export const SidebarTabsSetting: React.FC = () => {
@@ -24,8 +28,13 @@ export const SidebarTabsSetting: React.FC = () => {
   } = useSettingsStore();
   const reorderHintId = useId();
 
+  const availableTabs = useMemo(
+    () => sidebarTabOrder.filter((id) => isSidebarTabAvailable(id)),
+    [sidebarTabOrder]
+  );
+
   const hiddenSet = useMemo(() => new Set(hiddenSidebarTabs), [hiddenSidebarTabs]);
-  const visibleCount = sidebarTabOrder.length - hiddenSidebarTabs.length;
+  const visibleCount = availableTabs.filter((id) => !hiddenSet.has(id)).length;
 
   // 判断当前排序或显隐配置是否偏离默认状态
   const isModified = useMemo(
@@ -61,7 +70,7 @@ export const SidebarTabsSetting: React.FC = () => {
     handleContainerClickCapture,
     handleContainerFocus,
   } = useVerticalDragSort<SidebarTabId, HTMLDivElement>({
-    items: sidebarTabOrder,
+    items: availableTabs,
     onReorder: setSidebarTabOrder,
     getItemLabel: getTabLabel,
     formatReorderedMessage,
@@ -99,7 +108,7 @@ export const SidebarTabsSetting: React.FC = () => {
             onFocus={handleContainerFocus}
             className="sidebar-tab-list relative flex flex-col gap-1.5"
           >
-            {sidebarTabOrder.map((tabId) => {
+            {availableTabs.map((tabId) => {
               const tab = SIDEBAR_TAB_MAP[tabId];
               const label = t(tab.labelKey);
               const isVisible = !hiddenSet.has(tabId);

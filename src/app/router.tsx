@@ -28,6 +28,10 @@ export const router = createBrowserRouter([
         path: 'coverflow',
         element: null,
       },
+      {
+        path: 'browser',
+        element: null,
+      },
     ],
   },
 ]);
